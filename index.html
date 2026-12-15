@@ -16,7 +16,6 @@
       --text: #0F172A;
       --text-muted: #64748B;
 
-      /* Deficit-Focused Status Colors */
       --deficit: #10B981;
       --deficit-bg: #ECFDF5;
       --deficit-dark: #047857;
@@ -73,7 +72,6 @@
       border: 1px solid rgba(226, 232, 240, 0.8);
     }
 
-    /* Header & Settings Pill */
     .header-row {
       display: flex;
       justify-content: space-between;
@@ -82,11 +80,24 @@
       gap: 8px;
     }
 
+    .title-group {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
     h1 {
       font-size: 1.15rem;
       font-weight: 700;
       margin: 0;
       letter-spacing: -0.02em;
+    }
+
+    .sync-status {
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      cursor: pointer;
     }
 
     .settings-pill {
@@ -110,7 +121,6 @@
       color: var(--text);
     }
 
-    /* Collapsible Settings Drawer */
     .settings-drawer {
       display: none;
       background: var(--surface-subtle);
@@ -155,7 +165,7 @@
       padding: 8px 10px;
       border: 1px solid var(--border);
       border-radius: 8px;
-      font-size: 0.9rem;
+      font-size: 0.88rem;
       font-weight: 600;
       font-family: inherit;
       color: var(--text);
@@ -167,12 +177,6 @@
       color: var(--text-muted);
       margin-top: 4px;
       line-height: 1.35;
-    }
-
-    .field-hint a {
-      color: var(--ai-purple);
-      text-decoration: none;
-      font-weight: 600;
     }
 
     .save-settings-btn {
@@ -188,7 +192,6 @@
       margin-top: 6px;
     }
 
-    /* Hero Display & Deficit Bar */
     .hero-section {
       text-align: center;
       padding: 4px 0 12px;
@@ -281,7 +284,6 @@
       font-weight: 500;
     }
 
-    /* Quick-Add Presets */
     .section-micro-label {
       font-size: 0.72rem;
       font-weight: 700;
@@ -324,7 +326,6 @@
       border-color: var(--accent);
     }
 
-    /* Custom Input, AI Estimator & Fine Stepper */
     .custom-log-box {
       background: var(--surface-subtle);
       border: 1px solid var(--border);
@@ -535,7 +536,6 @@
       background: var(--surplus-bg);
     }
 
-    /* Card Headers */
     .card-header {
       display: flex;
       justify-content: space-between;
@@ -557,7 +557,6 @@
       color: var(--text-muted);
     }
 
-    /* 7-Day Rolling Deficit Banner */
     .weekly-summary-banner {
       display: flex;
       justify-content: space-between;
@@ -569,7 +568,6 @@
       font-weight: 600;
     }
 
-    /* Recent Logged Days Visualization */
     .legend-row {
       display: flex;
       gap: 12px;
@@ -700,7 +698,6 @@
       font-weight: 600;
     }
 
-    /* Hourly Chart */
     .hourly-chart {
       display: flex;
       align-items: flex-end;
@@ -738,7 +735,6 @@
       color: var(--text-muted);
     }
 
-    /* Today's Entries List */
     .entries-list {
       display: flex;
       flex-direction: column;
@@ -799,7 +795,6 @@
       padding: 16px 8px;
     }
 
-    /* Toast Feedback */
     .toast {
       position: fixed;
       bottom: 20px;
@@ -836,13 +831,16 @@
     <!-- Main Counter & Logging Card -->
     <div class="card">
       <div class="header-row">
-        <h1>Joe's Calorie Counter</h1>
+        <div class="title-group">
+          <h1>Joe's Calorie Counter</h1>
+          <span class="sync-status" id="syncStatusLabel" onclick="manualSyncNow()" title="Tap to sync now">📴 Local storage only</span>
+        </div>
         <button class="settings-pill" onclick="toggleSettingsDrawer()" id="settingsPillButton">
-          Goal: ≤ 2,000 · Settings
+          Goal ≤ 1,500 · Settings
         </button>
       </div>
 
-      <!-- Editable Deficit Goals & Gemini API Key Drawer -->
+      <!-- Editable Goals, Gemini Key & Firebase Sync Drawer -->
       <div class="settings-drawer" id="settingsDrawer">
         <div class="settings-grid">
           <div class="field-group">
@@ -854,20 +852,28 @@
             <input type="number" id="maintCeilingInput" step="50" min="500">
           </div>
           <div class="field-group full">
-            <label for="geminiApiKeyInput">Gemini API Key (Optional, stored locally)</label>
-            <input type="password" id="geminiApiKeyInput" placeholder="AIzaSy...">
+            <label for="geminiApiKeyInput">Gemini API Key (Stored locally)</label>
+            <input type="password" id="geminiApiKeyInput" placeholder="AQ.Ab8...">
+          </div>
+          <div class="field-group full">
+            <label for="firebaseUrlInput">Firebase Realtime DB URL (Cloud Sync)</label>
+            <input type="url" id="firebaseUrlInput" placeholder="https://joes-calorie-tracker-default-rtdb.firebaseio.com/">
+          </div>
+          <div class="field-group full">
+            <label for="firebaseSecretCodeInput">Private Sync Passcode</label>
+            <input type="password" id="firebaseSecretCodeInput" placeholder="JoeBoise2026Sync">
             <span class="field-hint">
-              Get a free key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com</a> to enable 1-tap meal & photo calorie estimates.
+              Enter the same Firebase URL and passcode on both your phone and PC to keep logs synced in real time.
             </span>
           </div>
         </div>
-        <button class="save-settings-btn" onclick="saveSettings()">Save Settings</button>
+        <button class="save-settings-btn" onclick="saveSettings()">Save & Sync Settings</button>
       </div>
 
       <!-- Hero Counter + Deficit Progress -->
       <div class="hero-section">
         <div class="calorie-hero" id="calorieDisplay">0</div>
-        <div class="status-badge status-deficit" id="statusBadge">2,000 kcal left in deficit budget</div>
+        <div class="status-badge status-deficit" id="statusBadge">1,500 kcal left in deficit budget</div>
 
         <div class="progress-track-wrap">
           <div class="ceiling-tick" id="ceilingTick" title="Deficit Goal Ceiling"></div>
@@ -876,8 +882,8 @@
         </div>
         <div class="progress-labels">
           <span>0</span>
-          <span id="ceilingLabel">Deficit ≤ 2,000</span>
-          <span id="maintLabel">Maint ≤ 2,400</span>
+          <span id="ceilingLabel">Deficit ≤ 1,500</span>
+          <span id="maintLabel">Maint ≤ 2,300</span>
         </div>
       </div>
 
@@ -918,6 +924,7 @@
 
       <div class="utility-row">
         <button class="text-action-btn" onclick="undoLastEntry()">↩ Undo Last</button>
+        <button class="text-action-btn" onclick="manualSyncNow()">↻ Refresh Cloud</button>
         <button class="text-action-btn danger" onclick="resetCalories()">Reset Today</button>
       </div>
     </div>
@@ -962,18 +969,19 @@
   <div class="toast" id="toast"></div>
 
   <script>
-    // Preserved localStorage keys so existing phone data carries over seamlessly
     const localStorageKey = "dailyCalorieData";
     const lastResetDateKey = "lastResetDate";
     const dailyTotalsKey = "dailyCalorieTotalsHistory";
     const deficitSettingsKey = "calorieDeficitSettings";
     const geminiKeyStorageKey = "geminiApiKey";
+    const firebaseConfigKey = "firebaseSyncConfig";
     const maxDailyEntries = 30;
 
     let currentCalories = 0;
-    let calorieEntries = []; // { type, amount, note?, timestamp }
-    let dailyTotals = [];    // { date: 'YYYY-MM-DD', total: number }
-    let settings = { deficitCeiling: 2000, maintCeiling: 2400 };
+    let calorieEntries = [];
+    let dailyTotals = [];
+    let settings = { deficitCeiling: 1500, maintCeiling: 2300 };
+    let firebaseConfig = { url: "", code: "" };
     let selectedHistoryIndex = null;
     let attachedImageBase64 = null;
     let attachedImageMime = null;
@@ -1009,14 +1017,139 @@
       }
     }
 
+    function setSyncStatus(text) {
+      document.getElementById("syncStatusLabel").textContent = text;
+    }
+
+    // --- Firebase REST Sync ---
+    function getFirebaseEndpoint() {
+      const cleanUrl = (firebaseConfig.url || "").trim().replace(/\/+$/, "");
+      const cleanCode = encodeURIComponent((firebaseConfig.code || "").trim());
+      if (!cleanUrl || !cleanCode) return null;
+      return `${cleanUrl}/users/${cleanCode}.json`;
+    }
+
+    async function pushToCloud() {
+      const endpoint = getFirebaseEndpoint();
+      if (!endpoint) {
+        setSyncStatus("📴 Local storage only");
+        return;
+      }
+
+      setSyncStatus("🔄 Syncing to cloud...");
+      try {
+        const payload = {
+          lastResetDate: new Date().toDateString(),
+          totalCalories: currentCalories,
+          entries: calorieEntries,
+          dailyTotals: dailyTotals,
+          settings: settings,
+          updatedAt: new Date().toISOString()
+        };
+
+        const res = await fetch(endpoint, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const timeStr = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        setSyncStatus(`☁️ Synced (${timeStr})`);
+      } catch (err) {
+        console.error("Firebase push error:", err);
+        setSyncStatus("⚠️ Sync failed (saved locally)");
+      }
+    }
+
+    async function pullFromCloud(isInitialMigrationCheck = false) {
+      const endpoint = getFirebaseEndpoint();
+      if (!endpoint) {
+        setSyncStatus("📴 Local storage only");
+        return;
+      }
+
+      setSyncStatus("🔄 Checking cloud...");
+      try {
+        const res = await fetch(endpoint);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const cloudData = await res.json();
+
+        // If cloud is empty but this device already has local logs, upload local data first!
+        if (!cloudData) {
+          if (isInitialMigrationCheck && (currentCalories > 0 || dailyTotals.length > 0)) {
+            await pushToCloud();
+            showToast("Uploaded your existing phone history to Firebase");
+          } else {
+            await pushToCloud();
+          }
+          return;
+        }
+
+        // Apply settings from cloud if present
+        if (cloudData.settings && cloudData.settings.deficitCeiling > 0) {
+          settings = cloudData.settings;
+          localStorage.setItem(deficitSettingsKey, JSON.stringify(settings));
+          document.getElementById("deficitCeilingInput").value = settings.deficitCeiling;
+          document.getElementById("maintCeilingInput").value = settings.maintCeiling;
+        }
+
+        const today = new Date().toDateString();
+        let cloudDailyTotals = Array.isArray(cloudData.dailyTotals) ? cloudData.dailyTotals : [];
+
+        if (cloudData.lastResetDate && cloudData.lastResetDate !== today) {
+          // Day rolled over since last cloud write: archive that day's total
+          const prevFormatted = getLocalDateISO(new Date(cloudData.lastResetDate));
+          if (!cloudDailyTotals.some(d => d.date === prevFormatted) && cloudData.totalCalories !== undefined) {
+            cloudDailyTotals.unshift({ date: prevFormatted, total: cloudData.totalCalories });
+            if (cloudDailyTotals.length > maxDailyEntries) {
+              cloudDailyTotals = cloudDailyTotals.slice(0, maxDailyEntries);
+            }
+          }
+          currentCalories = 0;
+          calorieEntries = [];
+          dailyTotals = cloudDailyTotals;
+          saveLocalOnly();
+          await pushToCloud();
+        } else {
+          currentCalories = cloudData.totalCalories || 0;
+          calorieEntries = Array.isArray(cloudData.entries) ? cloudData.entries : [];
+          dailyTotals = cloudDailyTotals;
+          saveLocalOnly();
+          const timeStr = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+          setSyncStatus(`☁️ Synced (${timeStr})`);
+        }
+
+        renderAll();
+      } catch (err) {
+        console.error("Firebase pull error:", err);
+        setSyncStatus("⚠️ Offline (using local data)");
+      }
+    }
+
+    async function manualSyncNow() {
+      if (!getFirebaseEndpoint()) {
+        toggleSettingsDrawer();
+        showToast("Enter your Firebase URL & passcode to enable cloud sync");
+        return;
+      }
+      await pullFromCloud(false);
+      showToast("Cloud sync refreshed");
+    }
+
     // --- Persistence ---
-    function saveData() {
+    function saveLocalOnly() {
       localStorage.setItem(localStorageKey, JSON.stringify({
         totalCalories: currentCalories,
         entries: calorieEntries
       }));
       localStorage.setItem(lastResetDateKey, new Date().toDateString());
       localStorage.setItem(dailyTotalsKey, JSON.stringify(dailyTotals));
+    }
+
+    function saveData() {
+      saveLocalOnly();
+      pushToCloud();
     }
 
     function loadSettings() {
@@ -1032,9 +1165,18 @@
       document.getElementById("deficitCeilingInput").value = settings.deficitCeiling;
       document.getElementById("maintCeilingInput").value = settings.maintCeiling;
       document.getElementById("geminiApiKeyInput").value = localStorage.getItem(geminiKeyStorageKey) || "";
+
+      const savedFb = localStorage.getItem(firebaseConfigKey);
+      if (savedFb) {
+        try {
+          firebaseConfig = JSON.parse(savedFb);
+        } catch (e) {}
+      }
+      document.getElementById("firebaseUrlInput").value = firebaseConfig.url || "";
+      document.getElementById("firebaseSecretCodeInput").value = firebaseConfig.code || "";
     }
 
-    function loadData() {
+    async function loadData() {
       loadSettings();
 
       const today = new Date().toDateString();
@@ -1074,8 +1216,12 @@
         }
       }
 
-      saveData();
+      saveLocalOnly();
       renderAll();
+
+      if (getFirebaseEndpoint()) {
+        await pullFromCloud(true);
+      }
     }
 
     // --- Settings Controls ---
@@ -1083,10 +1229,12 @@
       document.getElementById("settingsDrawer").classList.toggle("open");
     }
 
-    function saveSettings() {
+    async function saveSettings() {
       const defVal = parseInt(document.getElementById("deficitCeilingInput").value, 10);
       const maintVal = parseInt(document.getElementById("maintCeilingInput").value, 10);
       const apiKeyVal = document.getElementById("geminiApiKeyInput").value.trim();
+      const fbUrlVal = document.getElementById("firebaseUrlInput").value.trim();
+      const fbCodeVal = document.getElementById("firebaseSecretCodeInput").value.trim();
 
       if (isNaN(defVal) || isNaN(maintVal) || defVal < 500 || maintVal < defVal) {
         alert("Maintenance calories should be greater than or equal to your Deficit Goal.");
@@ -1102,9 +1250,19 @@
         localStorage.removeItem(geminiKeyStorageKey);
       }
 
+      firebaseConfig = { url: fbUrlVal, code: fbCodeVal };
+      localStorage.setItem(firebaseConfigKey, JSON.stringify(firebaseConfig));
+
       document.getElementById("settingsDrawer").classList.remove("open");
       renderAll();
-      showToast("Settings saved");
+
+      if (getFirebaseEndpoint()) {
+        await pullFromCloud(true);
+        showToast("Settings saved & synced with Firebase");
+      } else {
+        setSyncStatus("📴 Local storage only");
+        showToast("Settings saved locally");
+      }
     }
 
     // --- Photo Handling & Gemini AI Estimator ---
@@ -1112,7 +1270,6 @@
       const file = event.target.files[0];
       if (!file) return;
 
-      // Resize/compress image on canvas so mobile camera photos upload fast
       const reader = new FileReader();
       reader.onload = function(e) {
         const img = new Image();
@@ -1157,121 +1314,118 @@
     }
 
     async function estimateWithGemini() {
-  const apiKey = (localStorage.getItem(geminiKeyStorageKey) || "").trim();
-  if (!apiKey) {
-    document.getElementById("settingsDrawer").classList.add("open");
-    document.getElementById("geminiApiKeyInput").focus();
-    showToast("Add your Gemini API key above first");
-    return;
-  }
-
-  const mealText = entryNoteInput.value.trim();
-  if (!mealText && !attachedImageBase64) {
-    entryNoteInput.focus();
-    showToast("Describe a meal or attach a photo first");
-    return;
-  }
-
-  const btn = document.getElementById("aiEstimateBtn");
-  const originalBtnText = btn.textContent;
-  btn.disabled = true;
-  btn.textContent = "⏳...";
-
-  const parts = [{
-    text: `Estimate the total calories for this food/meal using realistic typical portions. Return only JSON with an integer "calories" and a concise 2-to-5 word "short_label".${mealText ? ` Description: "${mealText}"` : " Estimate from the attached meal photo."}`
-  }];
-
-  if (attachedImageBase64) {
-    parts.push({
-      inline_data: {
-        mime_type: attachedImageMime,
-        data: attachedImageBase64
+      const apiKey = (localStorage.getItem(geminiKeyStorageKey) || "").trim();
+      if (!apiKey) {
+        document.getElementById("settingsDrawer").classList.add("open");
+        document.getElementById("geminiApiKeyInput").focus();
+        showToast("Add your Gemini API key above first");
+        return;
       }
-    });
-  }
-  
-  //API key is set-up to use budget-friendly paid tier
-  const candidateModels = [
+
+      const mealText = entryNoteInput.value.trim();
+      if (!mealText && !attachedImageBase64) {
+        entryNoteInput.focus();
+        showToast("Describe a meal or attach a photo first");
+        return;
+      }
+
+      const btn = document.getElementById("aiEstimateBtn");
+      const originalBtnText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "⏳...";
+
+      const parts = [{
+        text: `Estimate the total calories for this food/meal using realistic typical portions. Return only JSON with an integer "calories" and a concise 2-to-5 word "short_label".${mealText ? ` Description: "${mealText}"` : " Estimate from the attached meal photo."}`
+      }];
+
+      if (attachedImageBase64) {
+        parts.push({
+          inline_data: {
+            mime_type: attachedImageMime,
+            data: attachedImageBase64
+          }
+        });
+      }
+
+      const candidateModels = [
         "gemini-3.5-flash-lite",
         "gemini-4-hydrogen"
       ];
 
-  let lastError = "Request failed";
-
-  try {
-    for (const model of candidateModels) {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 8000);
+      let lastError = "Request failed";
 
       try {
-        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
-        const response = await fetch(endpoint, {
-          method: "POST",
-          signal: controller.signal,
-          headers: {
-            "Content-Type": "application/json",
-            "x-goog-api-key": apiKey
-          },
-          body: JSON.stringify({
-            contents: [{ parts }],
-            generationConfig: {
-              responseMimeType: "application/json",
-              responseSchema: {
-                type: "OBJECT",
-                properties: {
-                  calories: { type: "INTEGER" },
-                  short_label: { type: "STRING" }
-                },
-                required: ["calories", "short_label"]
+        for (const model of candidateModels) {
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), 8000);
+
+          try {
+            const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+            const response = await fetch(endpoint, {
+              method: "POST",
+              signal: controller.signal,
+              headers: {
+                "Content-Type": "application/json",
+                "x-goog-api-key": apiKey
+              },
+              body: JSON.stringify({
+                contents: [{ parts }],
+                generationConfig: {
+                  responseMimeType: "application/json",
+                  responseSchema: {
+                    type: "OBJECT",
+                    properties: {
+                      calories: { type: "INTEGER" },
+                      short_label: { type: "STRING" }
+                    },
+                    required: ["calories", "short_label"]
+                  }
+                }
+              })
+            });
+
+            clearTimeout(timeoutId);
+
+            if (!response.ok) {
+              const errJson = await response.json().catch(() => ({}));
+              lastError = errJson.error?.message || `HTTP ${response.status}`;
+              if ([404, 429, 500, 503].includes(response.status)) {
+                continue;
               }
+              throw new Error(lastError);
             }
-          })
-        });
 
-        clearTimeout(timeoutId);
+            const data = await response.json();
+            const rawJson = data.candidates?.[0]?.content?.parts?.[0]?.text;
+            const parsed = JSON.parse(rawJson);
 
-        if (!response.ok) {
-          const errJson = await response.json().catch(() => ({}));
-          lastError = errJson.error?.message || `HTTP ${response.status}`;
-          // Retry on rate limit (429), overload/high demand (503/500), or unsupported model (404)
-          if ([404, 429, 500, 503].includes(response.status)) {
-            continue;
+            if (parsed && parsed.calories > 0) {
+              calorieInput.value = parsed.calories;
+              if (!mealText && parsed.short_label) {
+                entryNoteInput.value = parsed.short_label;
+              }
+              triggerHaptic();
+              showToast(`Estimated ~${parsed.calories} kcal (${model})`);
+              return;
+            }
+          } catch (innerErr) {
+            clearTimeout(timeoutId);
+            lastError = innerErr.name === "AbortError" ? `${model} timed out` : innerErr.message;
+            if (lastError.includes("API_KEY") || lastError.includes("403")) {
+              throw innerErr;
+            }
           }
-          throw new Error(lastError);
         }
 
-        const data = await response.json();
-        const rawJson = data.candidates?.[0]?.content?.parts?.[0]?.text;
-        const parsed = JSON.parse(rawJson);
-
-        if (parsed && parsed.calories > 0) {
-          calorieInput.value = parsed.calories;
-          if (!mealText && parsed.short_label) {
-            entryNoteInput.value = parsed.short_label;
-          }
-          triggerHaptic();
-          showToast(`Estimated ~${parsed.calories} kcal (${model})`);
-          return;
-        }
-      } catch (innerErr) {
-        clearTimeout(timeoutId);
-        lastError = innerErr.name === "AbortError" ? `${model} timed out` : innerErr.message;
-        // Continue to next fallback model unless it's an invalid API key (400/403)
-        if (lastError.includes("API_KEY") || lastError.includes("403")) {
-          throw innerErr;
-        }
+        throw new Error(lastError);
+      } catch (err) {
+        console.error("Gemini error:", err);
+        showToast(`AI Error: ${err.message.slice(0, 90)}`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = originalBtnText;
       }
     }
-
-    throw new Error(lastError);
-  } catch (err) {
-    console.error("Gemini error:", err);
-    showToast(`AI Error: ${err.message.slice(0, 90)}`);
-  } finally {
-    btn.disabled = false;
-    btn.textContent = originalBtnText;
-  }
-}
 
     // --- Logging Actions ---
     function addCalorieEntry(amount, note = "") {
@@ -1405,7 +1559,6 @@
       const summaryEl = document.getElementById("deficitStreakSummary");
       const weeklyBannerEl = document.getElementById("weeklySummaryBanner");
 
-      // Combine up to 13 past days + live Today bar on the right
       const pastChronological = [...dailyTotals].slice(0, 13).reverse();
       const todayISO = getLocalDateISO();
       const combinedDays = [
@@ -1413,11 +1566,10 @@
         { date: todayISO, total: currentCalories, isToday: true }
       ];
 
-      // Rolling 7-day net balance against daily deficit target (past 6 days + today)
       const last7 = combinedDays.slice(-7);
       const sevenDayActual = last7.reduce((sum, d) => sum + d.total, 0);
       const sevenDayBudget = last7.length * settings.deficitCeiling;
-      const sevenDayNet = sevenDayActual - sevenDayBudget; // Negative = under deficit ceiling (great!)
+      const sevenDayNet = sevenDayActual - sevenDayBudget;
 
       if (sevenDayNet <= 0) {
         const banked = Math.abs(sevenDayNet);
@@ -1581,6 +1733,12 @@
         '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
       }[m]));
     }
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && getFirebaseEndpoint()) {
+        pullFromCloud(false);
+      }
+    });
 
     calorieInput.addEventListener("keydown", e => {
       if (e.key === "Enter") logFromInput();
