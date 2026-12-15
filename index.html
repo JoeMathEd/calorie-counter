@@ -1,0 +1,1596 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Joe's Calorie Counter</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #F3F5F8;
+      --surface: #FFFFFF;
+      --surface-subtle: #F8FAFC;
+      --border: #E2E8F0;
+      --text: #0F172A;
+      --text-muted: #64748B;
+
+      /* Deficit-Focused Status Colors */
+      --deficit: #10B981;
+      --deficit-bg: #ECFDF5;
+      --deficit-dark: #047857;
+
+      --maint: #F59E0B;
+      --maint-bg: #FFFBEB;
+      --maint-dark: #B45309;
+
+      --surplus: #EF4444;
+      --surplus-bg: #FEF2F2;
+      --surplus-dark: #B91C1C;
+
+      --accent: #0EA5E9;
+      --accent-dark: #0284C7;
+      --ai-purple: #6366F1;
+      --ai-purple-dark: #4F46E5;
+
+      --radius-lg: 18px;
+      --radius-md: 12px;
+      --shadow: 0 4px 20px -2px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      margin: 0;
+      padding: 16px 14px 48px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .app-shell {
+      width: 100%;
+      max-width: 480px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .card {
+      background: var(--surface);
+      border-radius: var(--radius-lg);
+      padding: 20px;
+      box-shadow: var(--shadow);
+      border: 1px solid rgba(226, 232, 240, 0.8);
+    }
+
+    /* Header & Settings Pill */
+    .header-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+      gap: 8px;
+    }
+
+    h1 {
+      font-size: 1.15rem;
+      font-weight: 700;
+      margin: 0;
+      letter-spacing: -0.02em;
+    }
+
+    .settings-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 6px 11px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      white-space: nowrap;
+    }
+
+    .settings-pill:hover {
+      border-color: var(--accent);
+      color: var(--text);
+    }
+
+    /* Collapsible Settings Drawer */
+    .settings-drawer {
+      display: none;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 14px;
+      margin-bottom: 16px;
+      animation: fadeIn 0.2s ease;
+    }
+
+    .settings-drawer.open {
+      display: block;
+    }
+
+    .settings-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .field-group {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .field-group.full {
+      grid-column: 1 / -1;
+    }
+
+    .field-group label {
+      font-size: 0.7rem;
+      font-weight: 700;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .field-group input {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      font-family: inherit;
+      color: var(--text);
+      background: var(--surface);
+    }
+
+    .field-hint {
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      margin-top: 4px;
+      line-height: 1.35;
+    }
+
+    .field-hint a {
+      color: var(--ai-purple);
+      text-decoration: none;
+      font-weight: 600;
+    }
+
+    .save-settings-btn {
+      width: 100%;
+      background: var(--text);
+      color: white;
+      border: none;
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+      margin-top: 6px;
+    }
+
+    /* Hero Display & Deficit Bar */
+    .hero-section {
+      text-align: center;
+      padding: 4px 0 12px;
+    }
+
+    .calorie-hero {
+      font-size: 3.6rem;
+      font-weight: 800;
+      line-height: 1;
+      letter-spacing: -0.04em;
+      margin: 4px 0 8px;
+      transition: color 0.25s ease, transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    .calorie-hero.bump {
+      transform: scale(1.06);
+    }
+
+    .status-badge {
+      display: inline-block;
+      font-size: 0.8rem;
+      font-weight: 600;
+      padding: 4px 12px;
+      border-radius: 999px;
+      margin-bottom: 14px;
+    }
+
+    .status-deficit {
+      color: var(--deficit-dark);
+      background: var(--deficit-bg);
+    }
+
+    .status-maint {
+      color: var(--maint-dark);
+      background: var(--maint-bg);
+    }
+
+    .status-surplus {
+      color: var(--surplus-dark);
+      background: var(--surplus-bg);
+    }
+
+    .progress-track-wrap {
+      position: relative;
+      height: 12px;
+      background: #E2E8F0;
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 0 4px;
+    }
+
+    .ceiling-tick {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: #0F172A;
+      opacity: 0.45;
+      z-index: 3;
+      pointer-events: none;
+    }
+
+    .maint-tick {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: var(--surplus);
+      opacity: 0.55;
+      z-index: 3;
+      pointer-events: none;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.25s ease;
+      position: relative;
+      z-index: 2;
+    }
+
+    .progress-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      margin-top: 6px;
+      padding: 0 4px;
+      font-weight: 500;
+    }
+
+    /* Quick-Add Presets */
+    .section-micro-label {
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      margin: 14px 0 8px;
+      text-align: left;
+    }
+
+    .preset-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 7px;
+      margin-bottom: 14px;
+    }
+
+    .preset-btn {
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 4px;
+      font-family: inherit;
+      font-size: 0.88rem;
+      font-weight: 700;
+      color: var(--text);
+      cursor: pointer;
+      transition: all 0.12s ease;
+    }
+
+    .preset-btn:hover {
+      border-color: var(--accent);
+      background: #F0F9FF;
+    }
+
+    .preset-btn:active {
+      transform: scale(0.95);
+      background: var(--accent);
+      color: white;
+      border-color: var(--accent);
+    }
+
+    /* Custom Input, AI Estimator & Fine Stepper */
+    .custom-log-box {
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 12px;
+    }
+
+    .ai-row {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+
+    #entryNote {
+      flex: 1;
+      min-width: 0;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-family: inherit;
+      font-size: 0.9rem;
+      background: var(--surface);
+      color: var(--text);
+    }
+
+    #entryNote:focus {
+      outline: none;
+      border-color: var(--ai-purple);
+    }
+
+    .photo-btn {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0 11px;
+      font-size: 1.05rem;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.15s ease;
+    }
+
+    .photo-btn.has-photo {
+      border-color: var(--ai-purple);
+      background: #EEF2FF;
+    }
+
+    .ai-estimate-btn {
+      background: linear-gradient(135deg, var(--ai-purple), var(--ai-purple-dark));
+      color: white;
+      border: none;
+      border-radius: 10px;
+      padding: 0 13px;
+      font-family: inherit;
+      font-size: 0.85rem;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      box-shadow: 0 3px 10px rgba(99, 102, 241, 0.25);
+      transition: transform 0.12s ease, opacity 0.15s ease;
+    }
+
+    .ai-estimate-btn:disabled {
+      opacity: 0.65;
+      cursor: wait;
+    }
+
+    .ai-estimate-btn:active:not(:disabled) {
+      transform: scale(0.95);
+    }
+
+    .photo-preview-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      background: #EEF2FF;
+      border: 1px solid #C7D2FE;
+      color: var(--ai-purple-dark);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      margin-bottom: 10px;
+    }
+
+    .photo-preview-bar.visible {
+      display: flex;
+    }
+
+    .clear-photo-btn {
+      background: none;
+      border: none;
+      color: var(--ai-purple-dark);
+      font-weight: 700;
+      cursor: pointer;
+      font-size: 0.9rem;
+    }
+
+    .stepper-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+
+    .step-btn {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 0;
+      flex: 1;
+      font-family: inherit;
+      font-size: 0.85rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.1s ease;
+    }
+
+    .step-btn.minus {
+      color: var(--surplus-dark);
+    }
+
+    .step-btn.plus {
+      color: var(--deficit-dark);
+    }
+
+    .step-btn:active {
+      transform: scale(0.94);
+    }
+
+    #calorieInput {
+      width: 98px;
+      padding: 8px 4px;
+      font-size: 1.45rem;
+      font-weight: 800;
+      font-family: inherit;
+      text-align: center;
+      border: 2px solid var(--accent);
+      border-radius: 10px;
+      background: var(--surface);
+      color: var(--text);
+      -moz-appearance: textfield;
+    }
+
+    #calorieInput:focus {
+      outline: none;
+      box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.2);
+    }
+
+    #calorieInput::-webkit-outer-spin-button,
+    #calorieInput::-webkit-inner-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+
+    #logItButton {
+      width: 100%;
+      background: linear-gradient(135deg, var(--accent), var(--accent-dark));
+      color: white;
+      border: none;
+      border-radius: 10px;
+      padding: 12px 22px;
+      font-family: inherit;
+      font-size: 1rem;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 4px 12px rgba(14, 165, 233, 0.28);
+      transition: transform 0.12s ease;
+    }
+
+    #logItButton:active {
+      transform: scale(0.97);
+    }
+
+    .utility-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+    }
+
+    .text-action-btn {
+      background: none;
+      border: none;
+      font-family: inherit;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      cursor: pointer;
+      padding: 4px 6px;
+      border-radius: 6px;
+    }
+
+    .text-action-btn:hover {
+      color: var(--text);
+      background: var(--surface-subtle);
+    }
+
+    .text-action-btn.danger:hover {
+      color: var(--surplus-dark);
+      background: var(--surplus-bg);
+    }
+
+    /* Card Headers */
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+      gap: 8px;
+    }
+
+    .card-title {
+      font-size: 1rem;
+      font-weight: 700;
+      margin: 0;
+      color: var(--text);
+    }
+
+    .card-subtitle {
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
+    /* 7-Day Rolling Deficit Banner */
+    .weekly-summary-banner {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 12px;
+      border-radius: 10px;
+      margin-bottom: 12px;
+      font-size: 0.82rem;
+      font-weight: 600;
+    }
+
+    /* Recent Logged Days Visualization */
+    .legend-row {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-size: 0.74rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      margin-bottom: 10px;
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+
+    .history-chart-wrap {
+      position: relative;
+      height: 175px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 22px 10px 26px;
+      display: flex;
+      align-items: flex-end;
+      gap: 5px;
+      overflow-x: auto;
+    }
+
+    .ceiling-ref-line {
+      position: absolute;
+      left: 0;
+      right: 0;
+      border-top: 1.5px dashed rgba(16, 185, 129, 0.75);
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    .ceiling-ref-tag {
+      position: absolute;
+      right: 6px;
+      top: -15px;
+      font-size: 0.64rem;
+      font-weight: 700;
+      color: var(--deficit-dark);
+      background: rgba(255, 255, 255, 0.85);
+      padding: 0 4px;
+      border-radius: 4px;
+    }
+
+    .history-bar-col {
+      flex: 1;
+      min-width: 17px;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      align-items: center;
+      position: relative;
+      z-index: 2;
+      cursor: pointer;
+    }
+
+    .history-bar {
+      width: 100%;
+      max-width: 24px;
+      border-radius: 5px 5px 2px 2px;
+      transition: height 0.3s ease, transform 0.15s ease;
+      min-height: 4px;
+    }
+
+    .history-bar.is-today {
+      outline: 2px dashed #0F172A;
+      outline-offset: -2px;
+    }
+
+    .history-bar-col:hover .history-bar,
+    .history-bar-col.active .history-bar {
+      transform: scaleY(1.04);
+      filter: brightness(0.95);
+    }
+
+    .history-date-tick {
+      position: absolute;
+      bottom: -20px;
+      font-size: 0.64rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    .history-inspector {
+      margin-top: 10px;
+      padding: 8px 12px;
+      background: var(--surface-subtle);
+      border-radius: 8px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--text);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .history-pills {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 10px;
+      max-height: 200px;
+      overflow-y: auto;
+    }
+
+    .history-row-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 12px;
+      border-radius: 10px;
+      font-size: 0.84rem;
+      font-weight: 600;
+    }
+
+    /* Hourly Chart */
+    .hourly-chart {
+      display: flex;
+      align-items: flex-end;
+      height: 135px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 18px 8px 24px;
+      gap: 3px;
+      position: relative;
+    }
+
+    .hour-col {
+      flex: 1;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      align-items: center;
+      position: relative;
+    }
+
+    .hour-bar {
+      width: 80%;
+      background: var(--accent);
+      border-radius: 3px 3px 0 0;
+      transition: height 0.3s ease;
+    }
+
+    .hour-tick {
+      position: absolute;
+      bottom: -18px;
+      font-size: 0.62rem;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
+    /* Today's Entries List */
+    .entries-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 240px;
+      overflow-y: auto;
+    }
+
+    .entry-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 12px;
+      animation: fadeIn 0.2s ease;
+    }
+
+    .entry-left {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      text-align: left;
+    }
+
+    .entry-kcal {
+      font-weight: 700;
+      font-size: 0.95rem;
+      color: var(--text);
+    }
+
+    .entry-meta {
+      font-size: 0.76rem;
+      color: var(--text-muted);
+    }
+
+    .delete-entry-btn {
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      font-size: 1.15rem;
+      line-height: 1;
+      padding: 4px 8px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+
+    .delete-entry-btn:hover {
+      background: var(--surplus-bg);
+      color: var(--surplus-dark);
+    }
+
+    .empty-state {
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 0.85rem;
+      padding: 16px 8px;
+    }
+
+    /* Toast Feedback */
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: #0F172A;
+      color: white;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      z-index: 100;
+      max-width: 90vw;
+      text-align: center;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(-4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Main Counter & Logging Card -->
+    <div class="card">
+      <div class="header-row">
+        <h1>Joe's Calorie Counter</h1>
+        <button class="settings-pill" onclick="toggleSettingsDrawer()" id="settingsPillButton">
+          Goal: ≤ 2,000 · Settings
+        </button>
+      </div>
+
+      <!-- Editable Deficit Goals & Gemini API Key Drawer -->
+      <div class="settings-drawer" id="settingsDrawer">
+        <div class="settings-grid">
+          <div class="field-group">
+            <label for="deficitCeilingInput">Deficit Goal (≤ kcal)</label>
+            <input type="number" id="deficitCeilingInput" step="50" min="500">
+          </div>
+          <div class="field-group">
+            <label for="maintCeilingInput">Maintenance (≤ kcal)</label>
+            <input type="number" id="maintCeilingInput" step="50" min="500">
+          </div>
+          <div class="field-group full">
+            <label for="geminiApiKeyInput">Gemini API Key (Optional, stored locally)</label>
+            <input type="password" id="geminiApiKeyInput" placeholder="AIzaSy...">
+            <span class="field-hint">
+              Get a free key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com</a> to enable 1-tap meal & photo calorie estimates.
+            </span>
+          </div>
+        </div>
+        <button class="save-settings-btn" onclick="saveSettings()">Save Settings</button>
+      </div>
+
+      <!-- Hero Counter + Deficit Progress -->
+      <div class="hero-section">
+        <div class="calorie-hero" id="calorieDisplay">0</div>
+        <div class="status-badge status-deficit" id="statusBadge">2,000 kcal left in deficit budget</div>
+
+        <div class="progress-track-wrap">
+          <div class="ceiling-tick" id="ceilingTick" title="Deficit Goal Ceiling"></div>
+          <div class="maint-tick" id="maintTick" title="Maintenance Ceiling"></div>
+          <div class="progress-fill" id="progressFill"></div>
+        </div>
+        <div class="progress-labels">
+          <span>0</span>
+          <span id="ceilingLabel">Deficit ≤ 2,000</span>
+          <span id="maintLabel">Maint ≤ 2,400</span>
+        </div>
+      </div>
+
+      <!-- One-Tap Quick Add -->
+      <div class="section-micro-label">Quick Add</div>
+      <div class="preset-grid">
+        <button class="preset-btn" onclick="quickLog(50)">+50</button>
+        <button class="preset-btn" onclick="quickLog(150)">+150</button>
+        <button class="preset-btn" onclick="quickLog(250)">+250</button>
+        <button class="preset-btn" onclick="quickLog(400)">+400</button>
+        <button class="preset-btn" onclick="quickLog(600)">+600</button>
+      </div>
+
+      <!-- AI Meal Estimator + Custom Amount -->
+      <div class="custom-log-box">
+        <div class="ai-row">
+          <input type="text" id="entryNote" placeholder="Meal (e.g., 2 eggs & sourdough)" maxlength="80">
+          <input type="file" id="mealPhotoInput" accept="image/*" capture="environment" style="display:none;" onchange="handlePhotoSelected(event)">
+          <button type="button" class="photo-btn" id="photoBtn" onclick="document.getElementById('mealPhotoInput').click()" title="Snap or attach meal photo">📷</button>
+          <button type="button" class="ai-estimate-btn" id="aiEstimateBtn" onclick="estimateWithGemini()">✨ AI</button>
+        </div>
+
+        <div class="photo-preview-bar" id="photoPreviewBar">
+          <span id="photoFileName">Meal photo attached</span>
+          <button type="button" class="clear-photo-btn" onclick="clearAttachedPhoto()">✕</button>
+        </div>
+
+        <div class="stepper-row">
+          <button class="step-btn minus" onclick="adjustInput(-50)">-50</button>
+          <button class="step-btn minus" onclick="adjustInput(-10)">-10</button>
+          <input type="number" id="calorieInput" value="100" min="1" inputmode="numeric">
+          <button class="step-btn plus" onclick="adjustInput(10)">+10</button>
+          <button class="step-btn plus" onclick="adjustInput(50)">+50</button>
+        </div>
+
+        <button id="logItButton" onclick="logFromInput()">Log It</button>
+      </div>
+
+      <div class="utility-row">
+        <button class="text-action-btn" onclick="undoLastEntry()">↩ Undo Last</button>
+        <button class="text-action-btn danger" onclick="resetCalories()">Reset Today</button>
+      </div>
+    </div>
+
+    <!-- Color-Coded Recent Logged Days Visualization -->
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">Recent Logged Days</h2>
+        <span class="card-subtitle" id="deficitStreakSummary">0 of 0 in deficit</span>
+      </div>
+
+      <div class="weekly-summary-banner" id="weeklySummaryBanner"></div>
+
+      <div class="legend-row">
+        <span class="legend-item"><span class="dot" style="background: var(--deficit);"></span>Deficit (≤ Goal)</span>
+        <span class="legend-item"><span class="dot" style="background: var(--maint);"></span>Maintenance</span>
+        <span class="legend-item"><span class="dot" style="background: var(--surplus);"></span>Surplus</span>
+      </div>
+
+      <div id="historyVisualContainer"></div>
+    </div>
+
+    <!-- Today's Entries -->
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">Today's Log</h2>
+        <span class="card-subtitle" id="entryCountLabel">0 entries</span>
+      </div>
+      <div class="entries-list" id="calorieEntries"></div>
+    </div>
+
+    <!-- Hourly Intake -->
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">Hourly Pace</h2>
+        <span class="card-subtitle">Peak: <strong id="maxBarValue">0 kcal</strong></span>
+      </div>
+      <div class="hourly-chart" id="hourlyChart"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    // Preserved localStorage keys so existing phone data carries over seamlessly
+    const localStorageKey = "dailyCalorieData";
+    const lastResetDateKey = "lastResetDate";
+    const dailyTotalsKey = "dailyCalorieTotalsHistory";
+    const deficitSettingsKey = "calorieDeficitSettings";
+    const geminiKeyStorageKey = "geminiApiKey";
+    const maxDailyEntries = 30;
+
+    let currentCalories = 0;
+    let calorieEntries = []; // { type, amount, note?, timestamp }
+    let dailyTotals = [];    // { date: 'YYYY-MM-DD', total: number }
+    let settings = { deficitCeiling: 2000, maintCeiling: 2400 };
+    let selectedHistoryIndex = null;
+    let attachedImageBase64 = null;
+    let attachedImageMime = null;
+
+    const calorieInput = document.getElementById("calorieInput");
+    const entryNoteInput = document.getElementById("entryNote");
+
+    // --- Helpers ---
+    function getLocalDateISO(dateObj = new Date()) {
+      const year = dateObj.getFullYear();
+      const month = String(dateObj.getMonth() + 1).padStart(2, '0');
+      const day = String(dateObj.getDate()).padStart(2, '0');
+      return `${year}-${month}-${day}`;
+    }
+
+    function getDeficitStatus(calories) {
+      if (calories <= settings.deficitCeiling) return 'deficit';
+      if (calories <= settings.maintCeiling) return 'maint';
+      return 'surplus';
+    }
+
+    function showToast(message) {
+      const toast = document.getElementById("toast");
+      toast.textContent = message;
+      toast.classList.add("show");
+      clearTimeout(toast._timer);
+      toast._timer = setTimeout(() => toast.classList.remove("show"), 2300);
+    }
+
+    function triggerHaptic() {
+      if (navigator.vibrate) {
+        navigator.vibrate(15);
+      }
+    }
+
+    // --- Persistence ---
+    function saveData() {
+      localStorage.setItem(localStorageKey, JSON.stringify({
+        totalCalories: currentCalories,
+        entries: calorieEntries
+      }));
+      localStorage.setItem(lastResetDateKey, new Date().toDateString());
+      localStorage.setItem(dailyTotalsKey, JSON.stringify(dailyTotals));
+    }
+
+    function loadSettings() {
+      const saved = localStorage.getItem(deficitSettingsKey);
+      if (saved) {
+        try {
+          const parsed = JSON.parse(saved);
+          if (parsed.deficitCeiling > 0 && parsed.maintCeiling >= parsed.deficitCeiling) {
+            settings = parsed;
+          }
+        } catch (e) {}
+      }
+      document.getElementById("deficitCeilingInput").value = settings.deficitCeiling;
+      document.getElementById("maintCeilingInput").value = settings.maintCeiling;
+      document.getElementById("geminiApiKeyInput").value = localStorage.getItem(geminiKeyStorageKey) || "";
+    }
+
+    function loadData() {
+      loadSettings();
+
+      const today = new Date().toDateString();
+      const storedLastResetDate = localStorage.getItem(lastResetDateKey);
+
+      const storedDailyTotals = localStorage.getItem(dailyTotalsKey);
+      if (storedDailyTotals) {
+        dailyTotals = JSON.parse(storedDailyTotals);
+      }
+
+      if (storedLastResetDate && storedLastResetDate !== today) {
+        const yesterdayRaw = localStorage.getItem(localStorageKey);
+        if (yesterdayRaw) {
+          const yesterdayData = JSON.parse(yesterdayRaw);
+          if (yesterdayData && yesterdayData.totalCalories !== undefined) {
+            const yesterdayFormatted = getLocalDateISO(new Date(storedLastResetDate));
+            const alreadyLogged = dailyTotals.some(entry => entry.date === yesterdayFormatted);
+            if (!alreadyLogged) {
+              dailyTotals.unshift({
+                date: yesterdayFormatted,
+                total: yesterdayData.totalCalories
+              });
+              if (dailyTotals.length > maxDailyEntries) {
+                dailyTotals = dailyTotals.slice(0, maxDailyEntries);
+              }
+            }
+          }
+        }
+        currentCalories = 0;
+        calorieEntries = [];
+      } else if (storedLastResetDate === today) {
+        const storedData = localStorage.getItem(localStorageKey);
+        if (storedData) {
+          const parsedData = JSON.parse(storedData);
+          currentCalories = parsedData.totalCalories || 0;
+          calorieEntries = parsedData.entries || [];
+        }
+      }
+
+      saveData();
+      renderAll();
+    }
+
+    // --- Settings Controls ---
+    function toggleSettingsDrawer() {
+      document.getElementById("settingsDrawer").classList.toggle("open");
+    }
+
+    function saveSettings() {
+      const defVal = parseInt(document.getElementById("deficitCeilingInput").value, 10);
+      const maintVal = parseInt(document.getElementById("maintCeilingInput").value, 10);
+      const apiKeyVal = document.getElementById("geminiApiKeyInput").value.trim();
+
+      if (isNaN(defVal) || isNaN(maintVal) || defVal < 500 || maintVal < defVal) {
+        alert("Maintenance calories should be greater than or equal to your Deficit Goal.");
+        return;
+      }
+
+      settings = { deficitCeiling: defVal, maintCeiling: maintVal };
+      localStorage.setItem(deficitSettingsKey, JSON.stringify(settings));
+
+      if (apiKeyVal) {
+        localStorage.setItem(geminiKeyStorageKey, apiKeyVal);
+      } else {
+        localStorage.removeItem(geminiKeyStorageKey);
+      }
+
+      document.getElementById("settingsDrawer").classList.remove("open");
+      renderAll();
+      showToast("Settings saved");
+    }
+
+    // --- Photo Handling & Gemini AI Estimator ---
+    function handlePhotoSelected(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      // Resize/compress image on canvas so mobile camera photos upload fast
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        const img = new Image();
+        img.onload = function() {
+          const maxDim = 800;
+          let width = img.width;
+          let height = img.height;
+          if (width > maxDim || height > maxDim) {
+            if (width > height) {
+              height = Math.round((height * maxDim) / width);
+              width = maxDim;
+            } else {
+              width = Math.round((width * maxDim) / height);
+              height = maxDim;
+            }
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0, width, height);
+
+          const dataUrl = canvas.toDataURL("image/jpeg", 0.78);
+          attachedImageBase64 = dataUrl.split(",")[1];
+          attachedImageMime = "image/jpeg";
+
+          document.getElementById("photoFileName").textContent = `Photo ready (${file.name.slice(0, 20)})`;
+          document.getElementById("photoPreviewBar").classList.add("visible");
+          document.getElementById("photoBtn").classList.add("has-photo");
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function clearAttachedPhoto() {
+      attachedImageBase64 = null;
+      attachedImageMime = null;
+      document.getElementById("mealPhotoInput").value = "";
+      document.getElementById("photoPreviewBar").classList.remove("visible");
+      document.getElementById("photoBtn").classList.remove("has-photo");
+    }
+
+    async function estimateWithGemini() {
+  const apiKey = (localStorage.getItem(geminiKeyStorageKey) || "").trim();
+  if (!apiKey) {
+    document.getElementById("settingsDrawer").classList.add("open");
+    document.getElementById("geminiApiKeyInput").focus();
+    showToast("Add your Gemini API key above first");
+    return;
+  }
+
+  const mealText = entryNoteInput.value.trim();
+  if (!mealText && !attachedImageBase64) {
+    entryNoteInput.focus();
+    showToast("Describe a meal or attach a photo first");
+    return;
+  }
+
+  const btn = document.getElementById("aiEstimateBtn");
+  const originalBtnText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "⏳...";
+
+  const parts = [{
+    text: `Estimate the total calories for this food/meal using realistic typical portions. Return only JSON with an integer "calories" and a concise 2-to-5 word "short_label".${mealText ? ` Description: "${mealText}"` : " Estimate from the attached meal photo."}`
+  }];
+
+  if (attachedImageBase64) {
+    parts.push({
+      inline_data: {
+        mime_type: attachedImageMime,
+        data: attachedImageBase64
+      }
+    });
+  }
+  
+  //API key is set-up to use budget-friendly paid tier
+  const candidateModels = [
+        "gemini-3.5-flash-lite",
+        "gemini-4-hydrogen"
+      ];
+
+  let lastError = "Request failed";
+
+  try {
+    for (const model of candidateModels) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 8000);
+
+      try {
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+        const response = await fetch(endpoint, {
+          method: "POST",
+          signal: controller.signal,
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": apiKey
+          },
+          body: JSON.stringify({
+            contents: [{ parts }],
+            generationConfig: {
+              responseMimeType: "application/json",
+              responseSchema: {
+                type: "OBJECT",
+                properties: {
+                  calories: { type: "INTEGER" },
+                  short_label: { type: "STRING" }
+                },
+                required: ["calories", "short_label"]
+              }
+            }
+          })
+        });
+
+        clearTimeout(timeoutId);
+
+        if (!response.ok) {
+          const errJson = await response.json().catch(() => ({}));
+          lastError = errJson.error?.message || `HTTP ${response.status}`;
+          // Retry on rate limit (429), overload/high demand (503/500), or unsupported model (404)
+          if ([404, 429, 500, 503].includes(response.status)) {
+            continue;
+          }
+          throw new Error(lastError);
+        }
+
+        const data = await response.json();
+        const rawJson = data.candidates?.[0]?.content?.parts?.[0]?.text;
+        const parsed = JSON.parse(rawJson);
+
+        if (parsed && parsed.calories > 0) {
+          calorieInput.value = parsed.calories;
+          if (!mealText && parsed.short_label) {
+            entryNoteInput.value = parsed.short_label;
+          }
+          triggerHaptic();
+          showToast(`Estimated ~${parsed.calories} kcal (${model})`);
+          return;
+        }
+      } catch (innerErr) {
+        clearTimeout(timeoutId);
+        lastError = innerErr.name === "AbortError" ? `${model} timed out` : innerErr.message;
+        // Continue to next fallback model unless it's an invalid API key (400/403)
+        if (lastError.includes("API_KEY") || lastError.includes("403")) {
+          throw innerErr;
+        }
+      }
+    }
+
+    throw new Error(lastError);
+  } catch (err) {
+    console.error("Gemini error:", err);
+    showToast(`AI Error: ${err.message.slice(0, 90)}`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = originalBtnText;
+  }
+}
+
+    // --- Logging Actions ---
+    function addCalorieEntry(amount, note = "") {
+      if (isNaN(amount) || amount <= 0) return;
+
+      currentCalories += amount;
+      calorieEntries.push({
+        type: 'add',
+        amount: amount,
+        note: note.trim(),
+        timestamp: new Date().toISOString()
+      });
+
+      triggerHaptic();
+      saveData();
+      renderAll(true);
+      showToast(`+${amount} kcal logged`);
+    }
+
+    function quickLog(amount) {
+      addCalorieEntry(amount, "");
+    }
+
+    function adjustInput(delta) {
+      let val = parseInt(calorieInput.value, 10) || 0;
+      val = Math.max(10, val + delta);
+      calorieInput.value = val;
+    }
+
+    function logFromInput() {
+      const amount = parseInt(calorieInput.value, 10);
+      if (isNaN(amount) || amount <= 0) {
+        alert("Please enter a positive calorie amount.");
+        return;
+      }
+      addCalorieEntry(amount, entryNoteInput.value);
+      calorieInput.value = "100";
+      entryNoteInput.value = "";
+      clearAttachedPhoto();
+    }
+
+    function deleteEntry(indexFromOriginal) {
+      const removed = calorieEntries.splice(indexFromOriginal, 1)[0];
+      if (!removed) return;
+      currentCalories = Math.max(0, currentCalories - removed.amount);
+      saveData();
+      renderAll();
+      showToast(`Removed ${removed.amount} kcal`);
+    }
+
+    function undoLastEntry() {
+      if (calorieEntries.length === 0) {
+        showToast("Nothing to undo");
+        return;
+      }
+      deleteEntry(calorieEntries.length - 1);
+    }
+
+    function resetCalories() {
+      if (confirm("Reset today's calories and entries to 0? Past days will remain intact.")) {
+        currentCalories = 0;
+        calorieEntries = [];
+        saveData();
+        renderAll();
+        showToast("Today reset to 0");
+      }
+    }
+
+    // --- Rendering ---
+    function renderAll(animateHero = false) {
+      renderHero(animateHero);
+      renderHistoryVisual();
+      renderEntries();
+      renderHourlyChart();
+    }
+
+    function renderHero(animate) {
+      const heroEl = document.getElementById("calorieDisplay");
+      const badgeEl = document.getElementById("statusBadge");
+      const fillEl = document.getElementById("progressFill");
+      const ceilingTickEl = document.getElementById("ceilingTick");
+      const maintTickEl = document.getElementById("maintTick");
+      const pillEl = document.getElementById("settingsPillButton");
+
+      const hasKey = Boolean(localStorage.getItem(geminiKeyStorageKey));
+      pillEl.textContent = `Goal ≤ ${settings.deficitCeiling.toLocaleString()}${hasKey ? ' · AI Ready' : ''}`;
+      document.getElementById("ceilingLabel").textContent = `Deficit ≤ ${settings.deficitCeiling.toLocaleString()}`;
+      document.getElementById("maintLabel").textContent = `Maint ≤ ${settings.maintCeiling.toLocaleString()}`;
+
+      heroEl.textContent = currentCalories.toLocaleString();
+      if (animate) {
+        heroEl.classList.remove("bump");
+        void heroEl.offsetWidth;
+        heroEl.classList.add("bump");
+        setTimeout(() => heroEl.classList.remove("bump"), 220);
+      }
+
+      const status = getDeficitStatus(currentCalories);
+      const scaleMax = Math.max(Math.round(settings.maintCeiling * 1.15), currentCalories + 150, 500);
+
+      ceilingTickEl.style.left = `${Math.min(99, (settings.deficitCeiling / scaleMax) * 100)}%`;
+      maintTickEl.style.left = `${Math.min(99, (settings.maintCeiling / scaleMax) * 100)}%`;
+
+      const fillPct = Math.min(100, (currentCalories / scaleMax) * 100);
+      fillEl.style.width = `${fillPct}%`;
+
+      if (status === 'deficit') {
+        const remaining = settings.deficitCeiling - currentCalories;
+        heroEl.style.color = "var(--deficit-dark)";
+        badgeEl.className = "status-badge status-deficit";
+        badgeEl.textContent = `${remaining.toLocaleString()} kcal left in deficit budget`;
+        fillEl.style.backgroundColor = "var(--deficit)";
+      } else if (status === 'maint') {
+        const overDeficit = currentCalories - settings.deficitCeiling;
+        const leftToMaint = settings.maintCeiling - currentCalories;
+        heroEl.style.color = "var(--maint-dark)";
+        badgeEl.className = "status-badge status-maint";
+        badgeEl.textContent = `+${overDeficit.toLocaleString()} over deficit · ${leftToMaint.toLocaleString()} below maint`;
+        fillEl.style.backgroundColor = "var(--maint)";
+      } else {
+        const overMaint = currentCalories - settings.maintCeiling;
+        heroEl.style.color = "var(--surplus-dark)";
+        badgeEl.className = "status-badge status-surplus";
+        badgeEl.textContent = `+${overMaint.toLocaleString()} kcal above maintenance`;
+        fillEl.style.backgroundColor = "var(--surplus)";
+      }
+    }
+
+    function renderHistoryVisual() {
+      const container = document.getElementById("historyVisualContainer");
+      const summaryEl = document.getElementById("deficitStreakSummary");
+      const weeklyBannerEl = document.getElementById("weeklySummaryBanner");
+
+      // Combine up to 13 past days + live Today bar on the right
+      const pastChronological = [...dailyTotals].slice(0, 13).reverse();
+      const todayISO = getLocalDateISO();
+      const combinedDays = [
+        ...pastChronological.map(d => ({ ...d, isToday: false })),
+        { date: todayISO, total: currentCalories, isToday: true }
+      ];
+
+      // Rolling 7-day net balance against daily deficit target (past 6 days + today)
+      const last7 = combinedDays.slice(-7);
+      const sevenDayActual = last7.reduce((sum, d) => sum + d.total, 0);
+      const sevenDayBudget = last7.length * settings.deficitCeiling;
+      const sevenDayNet = sevenDayActual - sevenDayBudget; // Negative = under deficit ceiling (great!)
+
+      if (sevenDayNet <= 0) {
+        const banked = Math.abs(sevenDayNet);
+        weeklyBannerEl.style.background = "var(--deficit-bg)";
+        weeklyBannerEl.style.color = "var(--deficit-dark)";
+        weeklyBannerEl.innerHTML = `
+          <span>${last7.length}-Day Deficit Bank</span>
+          <span>${banked.toLocaleString()} kcal under target ceiling</span>
+        `;
+      } else {
+        weeklyBannerEl.style.background = "var(--maint-bg)";
+        weeklyBannerEl.style.color = "var(--maint-dark)";
+        weeklyBannerEl.innerHTML = `
+          <span>${last7.length}-Day Net vs. Deficit Goal</span>
+          <span>+${sevenDayNet.toLocaleString()} kcal over target ceiling</span>
+        `;
+      }
+
+      const inDeficitCount = combinedDays.filter(d => getDeficitStatus(d.total) === 'deficit').length;
+      summaryEl.textContent = `${inDeficitCount} of ${combinedDays.length} days in deficit`;
+
+      if (selectedHistoryIndex === null || selectedHistoryIndex >= combinedDays.length) {
+        selectedHistoryIndex = combinedDays.length - 1;
+      }
+
+      const highestLogged = Math.max(...combinedDays.map(d => d.total), settings.maintCeiling * 1.1, 500);
+      const ceilingLineBottomPct = (settings.deficitCeiling / highestLogged) * 100;
+
+      const barsHTML = combinedDays.map((day, idx) => {
+        const status = getDeficitStatus(day.total);
+        const colorVar = status === 'deficit' ? 'var(--deficit)' : status === 'maint' ? 'var(--maint)' : 'var(--surplus)';
+        const heightPct = Math.max(4, Math.min(100, (day.total / highestLogged) * 100));
+        const dateObj = new Date(day.date + 'T00:00:00');
+        const shortLabel = day.isToday ? 'Today' : `${dateObj.getMonth() + 1}/${dateObj.getDate()}`;
+        const showTick = combinedDays.length <= 7 || idx % 2 === 0 || day.isToday;
+
+        return `
+          <div class="history-bar-col ${idx === selectedHistoryIndex ? 'active' : ''}"
+               onclick="selectHistoryBar(${idx})"
+               title="${shortLabel}: ${day.total} kcal">
+            <div class="history-bar ${day.isToday ? 'is-today' : ''}" style="height: ${heightPct}%; background: ${colorVar};"></div>
+            ${showTick ? `<span class="history-date-tick">${shortLabel}</span>` : ''}
+          </div>
+        `;
+      }).join('');
+
+      const selectedDay = combinedDays[selectedHistoryIndex];
+      const selDate = selectedDay.isToday
+        ? 'Today (Live)'
+        : new Date(selectedDay.date + 'T00:00:00').toLocaleDateString('en-US', {
+            weekday: 'short', month: 'short', day: 'numeric'
+          });
+      const selStatus = getDeficitStatus(selectedDay.total);
+      const selDiff = selectedDay.total - settings.deficitCeiling;
+      const diffBadge = selDiff <= 0
+        ? `${Math.abs(selDiff).toLocaleString()} under goal`
+        : `+${selDiff.toLocaleString()} over goal`;
+      const selColor = selStatus === 'deficit' ? 'var(--deficit-dark)' : selStatus === 'maint' ? 'var(--maint-dark)' : 'var(--surplus-dark)';
+
+      const rowsHTML = [...combinedDays].reverse().map(day => {
+        const status = getDeficitStatus(day.total);
+        const bg = status === 'deficit' ? 'var(--deficit-bg)' : status === 'maint' ? 'var(--maint-bg)' : 'var(--surplus-bg)';
+        const fg = status === 'deficit' ? 'var(--deficit-dark)' : status === 'maint' ? 'var(--maint-dark)' : 'var(--surplus-dark)';
+        const diff = day.total - settings.deficitCeiling;
+        const deltaText = diff <= 0 ? `-${Math.abs(diff)} kcal` : `+${diff} kcal`;
+        const formatted = day.isToday
+          ? 'Today (In Progress)'
+          : new Date(day.date + 'T00:00:00').toLocaleDateString('en-US', {
+              weekday: 'short', month: 'short', day: 'numeric'
+            });
+        return `
+          <div class="history-row-item" style="background: ${bg}; color: ${fg};">
+            <span>${formatted}</span>
+            <span>${day.total.toLocaleString()} kcal (${deltaText})</span>
+          </div>
+        `;
+      }).join('');
+
+      container.innerHTML = `
+        <div class="history-chart-wrap">
+          <div class="ceiling-ref-line" style="bottom: calc(26px + ${ceilingLineBottomPct * 0.72}%);">
+            <span class="ceiling-ref-tag">Goal ${settings.deficitCeiling.toLocaleString()}</span>
+          </div>
+          ${barsHTML}
+        </div>
+        <div class="history-inspector">
+          <span>${selDate}</span>
+          <span style="color: ${selColor};">${selectedDay.total.toLocaleString()} kcal (${diffBadge})</span>
+        </div>
+        <div class="history-pills">${rowsHTML}</div>
+      `;
+    }
+
+    function selectHistoryBar(idx) {
+      selectedHistoryIndex = idx;
+      renderHistoryVisual();
+    }
+
+    function renderEntries() {
+      const listEl = document.getElementById("calorieEntries");
+      document.getElementById("entryCountLabel").textContent =
+        `${calorieEntries.length} ${calorieEntries.length === 1 ? 'entry' : 'entries'}`;
+
+      if (calorieEntries.length === 0) {
+        listEl.innerHTML = `<div class="empty-state">No calories logged yet today. Tap a Quick Add button or use ✨ AI above.</div>`;
+        return;
+      }
+
+      const itemsHTML = calorieEntries
+        .map((entry, originalIdx) => ({ entry, originalIdx }))
+        .reverse()
+        .map(({ entry, originalIdx }) => {
+          const timeStr = new Date(entry.timestamp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+          const noteText = entry.note ? `${escapeHTML(entry.note)} · ` : '';
+          return `
+            <div class="entry-item">
+              <div class="entry-left">
+                <span class="entry-kcal">+${entry.amount.toLocaleString()} kcal</span>
+                <span class="entry-meta">${noteText}${timeStr}</span>
+              </div>
+              <button class="delete-entry-btn" onclick="deleteEntry(${originalIdx})" title="Delete entry">×</button>
+            </div>
+          `;
+        })
+        .join('');
+
+      listEl.innerHTML = itemsHTML;
+    }
+
+    function renderHourlyChart() {
+      const hourlyData = new Array(24).fill(0);
+      const todayStr = new Date().toDateString();
+
+      calorieEntries.forEach(entry => {
+        const d = new Date(entry.timestamp);
+        if (d.toDateString() === todayStr) {
+          hourlyData[d.getHours()] += entry.amount;
+        }
+      });
+
+      const maxHourly = Math.max(...hourlyData);
+      document.getElementById("maxBarValue").textContent = `${maxHourly.toLocaleString()} kcal`;
+
+      const chartEl = document.getElementById("hourlyChart");
+      const tickLabels = { 0: '12a', 6: '6a', 12: '12p', 18: '6p', 23: '11p' };
+
+      chartEl.innerHTML = hourlyData.map((val, hour) => {
+        const heightPct = maxHourly > 0 ? Math.max(val > 0 ? 6 : 0, (val / maxHourly) * 100) : 0;
+        const label = tickLabels[hour] ? `<span class="hour-tick">${tickLabels[hour]}</span>` : '';
+        return `
+          <div class="hour-col" title="${hour}:00 — ${val} kcal">
+            <div class="hour-bar" style="height: ${heightPct}%;"></div>
+            ${label}
+          </div>
+        `;
+      }).join('');
+    }
+
+    function escapeHTML(str) {
+      return str.replace(/[&<>"']/g, m => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[m]));
+    }
+
+    calorieInput.addEventListener("keydown", e => {
+      if (e.key === "Enter") logFromInput();
+    });
+
+    entryNoteInput.addEventListener("keydown", e => {
+      if (e.key === "Enter") estimateWithGemini();
+    });
+
+    window.onload = loadData;
+  </script>
+</body>
+</html>
