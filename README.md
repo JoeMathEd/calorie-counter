@@ -1,4 +1,4 @@
-# Joe's Calorie Counter
+# Just a Calorie Counter
 
 A single-file, mobile-first web application for weight-loss calorie deficit tracking, built with vanilla HTML/CSS/JavaScript. It features one-tap quick logging, AI-assisted meal and photo calorie estimation via Google Gemini, real-time cross-device cloud sync via Firebase Realtime Database, and a color-coded multi-day deficit history.
 
