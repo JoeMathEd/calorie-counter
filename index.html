@@ -975,7 +975,7 @@
     const deficitSettingsKey = "calorieDeficitSettings";
     const geminiKeyStorageKey = "geminiApiKey";
     const firebaseConfigKey = "firebaseSyncConfig";
-    const maxDailyEntries = 30;
+    const maxDailyEntries = 3650;
 
     let currentCalories = 0;
     let calorieEntries = [];
@@ -1629,7 +1629,7 @@
         : `+${selDiff.toLocaleString()} over goal`;
       const selColor = selStatus === 'deficit' ? 'var(--deficit-dark)' : selStatus === 'maint' ? 'var(--maint-dark)' : 'var(--surplus-dark)';
 
-      const rowsHTML = [...combinedDays].reverse().map(day => {
+      const rowsHTML = [...combinedDays].reverse().slice(0, 365).map(day => {
         const status = getDeficitStatus(day.total);
         const bg = status === 'deficit' ? 'var(--deficit-bg)' : status === 'maint' ? 'var(--maint-bg)' : 'var(--surplus-bg)';
         const fg = status === 'deficit' ? 'var(--deficit-dark)' : status === 'maint' ? 'var(--maint-dark)' : 'var(--surplus-dark)';
