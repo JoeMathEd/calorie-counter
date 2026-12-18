@@ -21,8 +21,18 @@ A single-file, mobile-first web application for weight-loss calorie deficit trac
    * Keep the main application file named `index.html` in the root of your GitHub repository (e.g., `https://joemathed.github.io/calorie-counter/`).
    * Never hardcode your Gemini API key, Firebase URL, or sync passcode into `index.html`—all credentials are entered via the in-app **Settings** drawer and stored strictly in your browser's `localStorage`.
 2. **Android Home Screen Shortcut:**
-   * Open the live GitHub Pages URL in **Chrome** on your Android phone.
-   * Tap the **three-dot menu (⋮) > Add to Home screen** to install it as a standalone app shortcut.
+   * Open the live URL in **Chrome** on your Android phone.
+   * Tap the **three-dot menu (⋮) > Install and Add Shortcut** to install it as a standalone app shortcut.
+
+---
+
+## Preview
+
+<p align="center">
+  <img src="pocket-calorie-log.gif" alt="Pocket Calorie Log preview" width="320">
+</p>
+
+Live app: [joemathed.github.io/calorie-counter](https://joemathed.github.io/calorie-counter/)
 
 ---
 
