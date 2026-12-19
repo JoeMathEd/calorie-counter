@@ -1233,35 +1233,43 @@
       document.getElementById("settingsDrawer").classList.toggle("open");
     }
 
-    async function saveSettings() {
+   async function saveSettings() {
       const defVal = parseInt(document.getElementById("deficitCeilingInput").value, 10);
       const maintVal = parseInt(document.getElementById("maintCeilingInput").value, 10);
       const apiKeyVal = document.getElementById("geminiApiKeyInput").value.trim();
       const fbUrlVal = document.getElementById("firebaseUrlInput").value.trim();
       const fbCodeVal = document.getElementById("firebaseSecretCodeInput").value.trim();
-
+    
       if (isNaN(defVal) || isNaN(maintVal) || defVal < 500 || maintVal < defVal) {
         alert("Maintenance calories should be greater than or equal to your Deficit Goal.");
         return;
       }
-
+    
       settings = { deficitCeiling: defVal, maintCeiling: maintVal };
       localStorage.setItem(deficitSettingsKey, JSON.stringify(settings));
-
+    
       if (apiKeyVal) {
         localStorage.setItem(geminiKeyStorageKey, apiKeyVal);
       } else {
         localStorage.removeItem(geminiKeyStorageKey);
       }
-
+    
+      const prevEndpoint = getFirebaseEndpoint();
       firebaseConfig = { url: fbUrlVal, code: fbCodeVal };
       localStorage.setItem(firebaseConfigKey, JSON.stringify(firebaseConfig));
-
+      const newEndpoint = getFirebaseEndpoint();
+    
       document.getElementById("settingsDrawer").classList.remove("open");
       renderAll();
-
-      if (getFirebaseEndpoint()) {
-        await pullFromCloud(true);
+    
+      if (newEndpoint) {
+        // If connecting to a brand new Firebase URL/passcode for the first time,
+        // check cloud first so we don't accidentally wipe existing remote logs.
+        if (newEndpoint !== prevEndpoint) {
+          await pullFromCloud(true);
+        } else {
+          await pushToCloud();
+        }
         showToast("Settings saved & synced with Firebase");
       } else {
         setSyncStatus("📴 Local storage only");
