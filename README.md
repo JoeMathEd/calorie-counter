@@ -1,17 +1,27 @@
 # Pocket Calorie Log
 
-A single-file, mobile-first web application for weight-loss calorie deficit tracking, built with vanilla HTML/CSS/JavaScript. It features one-tap quick logging, AI-assisted meal and photo calorie estimation via Google Gemini, real-time cross-device cloud sync via Firebase Realtime Database, and a color-coded multi-day deficit history.
+A single-file, mobile-first web application for weight-loss calorie deficit tracking, built with vanilla HTML/CSS/JavaScript. It features one-tap quick logging, **dynamic trapezoidal intraday pacing**, AI-assisted meal and photo calorie estimation via Google Gemini, real-time cross-device cloud sync via Firebase Realtime Database, and a color-coded multi-day deficit history.
 
 ---
 
 ## Features
 
-* **Deficit-First Tracking:** Tracks daily intake against a customizable **Deficit Goal** (default `≤ 1,500 kcal`, green) and **Maintenance Ceiling** (default `≤ 2,300 kcal`, amber), flagging surplus days in red.
+* **Deficit-First Tracking & 4-Zone Dynamic Pacing:** Tracks daily intake against both a customizable **Deficit Goal** (default `≤ 1,500 kcal`) and **Maintenance Ceiling** (default `≤ 2,300 kcal`) using a **trapezoidal expected intake curve** throughout the day:
+  * **11:00 PM – 5:00 AM:** `0` expected intake rate (overnight fast)
+  * **5:00 AM – 7:00 AM:** Linear ramp up
+  * **7:00 AM – 9:00 PM:** Constant steady intake rate
+  * **9:00 PM – 11:00 PM:** Linear taper down
+* **Real-Time Color Coding (Hero Counter & Progress Bar):** Both the main calorie total and the **Today's Pace** card update dynamically based on your position relative to the curve at the current time $t$:
+  * **Blue (Under Deficit Pace):** Below $-10\%$ of expected deficit pace
+  * **Green (On Deficit Pace):** Within $\pm 10\%$ of expected deficit pace
+  * **Amber (Deficit → Maintenance Zone):** Above $+10\%$ of deficit pace, but at or below expected maintenance pace
+  * **Red (Over Maintenance Pace):** Exceeding expected maintenance pace
+* **Today's Pace Bar:** A horizontal bar directly beneath the calorie logger showing your live intake overlaid against the shaded $\pm 10\%$ deficit pace band and an amber vertical marker for your expected maintenance pace.
 * **Rolling 7-Day Net Balance:** Displays cumulative calories under or over your daily deficit target across the last 7 logged days.
-* **Color-Coded History & Live Today Bar:** Visualizes up to 14 recent days (including today's live progress bar) alongside a 30-day scrollable log and 24-hour intake pace chart.
+* **Color-Coded History & Long-Term Storage:** Visualizes up to 14 recent days (including today's live progress bar) alongside a scrollable log capped at **365 days (1 year)** for smooth rendering, while retaining up to **3,650 daily records (10 years)** in Firebase.
 * **Fast Mobile Logging:** Includes one-tap quick-add presets (`+50` to `+600`), fine-tuning steppers (`-50`, `-10`, `+10`, `+50`), optional meal notes, individual entry deletion, and **Undo Last**.
 * **AI Meal & Photo Estimator:** Uses Google's Gemini API (`gemini-3.5-flash-lite` with automatic fallback to `gemini-4-hydrogen`) to estimate calories from a text description or meal photo.
-* **Cloud Sync + Offline Resilience:** Saves locally to browser `localStorage` first and syncs automatically to Firebase Realtime Database so you can log seamlessly across both Android and PC.
+* **Cloud Sync + Offline Resilience:** Saves locally to browser `localStorage` first and syncs automatically to Firebase Realtime Database so you can log seamlessly across both Android and PC. Even offline, returning to the app refreshes the dynamic pace visuals for the current time.
 
 ---
 
@@ -22,7 +32,7 @@ A single-file, mobile-first web application for weight-loss calorie deficit trac
    * Never hardcode your Gemini API key, Firebase URL, or sync passcode into `index.html`—all credentials are entered via the in-app **Settings** drawer and stored strictly in your browser's `localStorage`.
 2. **Android Home Screen Shortcut:**
    * Open the live URL in **Chrome** on your Android phone.
-   * Tap the **three-dot menu (⋮) > Install and Add Shortcut** to install it as a standalone app shortcut.
+   * Tap the **three-dot menu (⋮) > Install and Add Shortcut** (or **Add to Home screen**) to install it as a standalone app shortcut.
 
 ---
 
@@ -57,7 +67,7 @@ Live app: [joemathed.github.io/calorie-counter](https://joemathed.github.io/calo
 Using Firebase's free **Spark Plan** keeps your calorie history backed up in the cloud and synchronized in real time between your phone and PC.
 
 1. **Create a Firebase Project & Database:**
-   * Go to the [Firebase Console](https://console.firebase.google.com) and create a project (e.g., `joes-calorie-tracker`).
+   * Go to the [Firebase Console](https://console.firebase.google.com) and create a project (e.g., `pocket-calorie-log`).
    * In the left sidebar, navigate to **Build > Realtime Database** and click **Create Database**.
    * Choose **Start in locked mode** and click **Enable**.
    * Copy your **Database URL** from the top of the **Data** tab (formatted like `https://your-project-default-rtdb.firebaseio.com`).
@@ -90,6 +100,6 @@ Using Firebase's free **Spark Plan** keeps your calorie history backed up in the
     1. **Gemini API Key:** Retrieve from [Google AI Studio API Keys](https://aistudio.google.com/apikey).
     2. **Firebase Realtime DB URL:** Retrieve from **Firebase Console > Realtime Database > Data**.
     3. **Private Sync Passcode:** Retrieve from **Firebase Console > Realtime Database > Rules** (the key under `"users"`).
-  * *Tip:* Store all three values in your password manager for one-minute recovery.
+  * *Tip:* Store your **Private Sync Passcode** in Google Password Manager and paste your **Gemini API Key** and **Firebase URL** into that entry's encrypted **Note** field for one-minute recovery.
 * **Exporting Your Data:**
   * In the Firebase Console under **Realtime Database > Data**, click the **three-dot menu (⋮) > Export JSON** to download a complete backup of your logs and settings at any time.
