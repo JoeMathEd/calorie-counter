@@ -199,7 +199,7 @@
 
     .hero-section {
       text-align: center;
-      padding: 4px 0 12px;
+      padding: 4px 0 8px;
     }
 
     .calorie-hero {
@@ -244,54 +244,87 @@
       background: var(--surplus-bg);
     }
 
-    .progress-track-wrap {
+    /* Unified Today's Pace Bar directly below Hero */
+    .pace-section {
+      text-align: left;
+      margin-top: 2px;
+      padding: 0 2px;
+    }
+
+    .pace-header-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      margin-bottom: 5px;
+    }
+
+    .pace-title-label {
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+    }
+
+    .pace-track-wrap {
       position: relative;
-      height: 12px;
+      height: 22px;
       background: #E2E8F0;
-      border-radius: 999px;
+      border-radius: 10px;
       overflow: hidden;
-      margin: 0 4px;
+      margin: 0 0 6px;
     }
 
-    .ceiling-tick {
+    .pace-band {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      background: rgba(16, 185, 129, 0.22);
+      border-left: 1.5px dashed rgba(4, 120, 87, 0.65);
+      border-right: 1.5px dashed rgba(4, 120, 87, 0.65);
+      z-index: 1;
+      pointer-events: none;
+    }
+
+    .pace-expected-line {
       position: absolute;
       top: 0;
       bottom: 0;
       width: 2px;
-      background: #0F172A;
-      opacity: 0.45;
-      z-index: 3;
+      background: rgba(15, 23, 42, 0.55);
+      z-index: 2;
       pointer-events: none;
     }
 
-    .maint-tick {
+    .pace-maint-line {
       position: absolute;
       top: 0;
       bottom: 0;
-      width: 2px;
-      background: var(--surplus);
-      opacity: 0.55;
-      z-index: 3;
+      width: 2.5px;
+      background: var(--maint-dark);
+      opacity: 0.75;
+      z-index: 2;
       pointer-events: none;
     }
 
-    .progress-fill {
+    .pace-bar-fill {
+      position: relative;
       height: 100%;
       width: 0%;
-      border-radius: 999px;
+      border-radius: 10px 4px 4px 10px;
+      z-index: 3;
       transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.25s ease;
-      position: relative;
-      z-index: 2;
+      opacity: 0.92;
     }
 
-    .progress-labels {
+    .pace-meta-row {
       display: flex;
       justify-content: space-between;
       font-size: 0.72rem;
+      font-weight: 600;
       color: var(--text-muted);
-      margin-top: 6px;
-      padding: 0 4px;
-      font-weight: 500;
     }
 
     .section-micro-label {
@@ -300,7 +333,7 @@
       text-transform: uppercase;
       letter-spacing: 0.05em;
       color: var(--text-muted);
-      margin: 14px 0 8px;
+      margin: 16px 0 8px;
       text-align: left;
     }
 
@@ -544,70 +577,6 @@
     .text-action-btn.danger:hover {
       color: var(--surplus-dark);
       background: var(--surplus-bg);
-    }
-
-    /* Dynamic Pace Card */
-    .pace-card {
-      padding: 16px 20px;
-    }
-
-    .pace-track-wrap {
-      position: relative;
-      height: 24px;
-      background: #E2E8F0;
-      border-radius: 10px;
-      overflow: hidden;
-      margin: 8px 0 6px;
-    }
-
-    .pace-band {
-      position: absolute;
-      top: 0;
-      bottom: 0;
-      background: rgba(16, 185, 129, 0.22);
-      border-left: 1.5px dashed rgba(4, 120, 87, 0.65);
-      border-right: 1.5px dashed rgba(4, 120, 87, 0.65);
-      z-index: 1;
-      pointer-events: none;
-    }
-
-    .pace-expected-line {
-      position: absolute;
-      top: 0;
-      bottom: 0;
-      width: 2px;
-      background: rgba(15, 23, 42, 0.55);
-      z-index: 2;
-      pointer-events: none;
-    }
-
-    .pace-maint-line {
-      position: absolute;
-      top: 0;
-      bottom: 0;
-      width: 2.5px;
-      background: var(--maint-dark);
-      opacity: 0.75;
-      z-index: 2;
-      pointer-events: none;
-    }
-
-    .pace-bar-fill {
-      position: relative;
-      height: 100%;
-      width: 0%;
-      border-radius: 10px 4px 4px 10px;
-      z-index: 3;
-      transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.25s ease;
-      opacity: 0.92;
-    }
-
-    .pace-meta-row {
-      display: flex;
-      justify-content: space-between;
-      font-size: 0.74rem;
-      font-weight: 600;
-      color: var(--text-muted);
     }
 
     .card-header {
@@ -944,20 +913,27 @@
         <button class="save-settings-btn" onclick="saveSettings()">Save & Sync Settings</button>
       </div>
 
-      <!-- Hero Counter + Dynamic Pace Progress -->
+      <!-- Hero Counter + Unified Dynamic Pace Bar -->
       <div class="hero-section">
         <div class="calorie-hero" id="calorieDisplay">0</div>
         <div class="status-badge status-deficit" id="statusBadge">Calculating pace...</div>
 
-        <div class="progress-track-wrap">
-          <div class="ceiling-tick" id="ceilingTick" title="Deficit Goal Ceiling"></div>
-          <div class="maint-tick" id="maintTick" title="Maintenance Ceiling"></div>
-          <div class="progress-fill" id="progressFill"></div>
-        </div>
-        <div class="progress-labels">
-          <span>0</span>
-          <span id="ceilingLabel">Deficit ≤ 1,500</span>
-          <span id="maintLabel">Maint ≤ 2,300</span>
+        <div class="pace-section">
+          <div class="pace-header-row">
+            <span class="pace-title-label">Today's Pace</span>
+            <span id="paceStatusLabel">Calculating...</span>
+          </div>
+          <div class="pace-track-wrap">
+            <div class="pace-band" id="paceBand" title="Expected deficit ±10% band"></div>
+            <div class="pace-expected-line" id="paceExpectedLine" title="Expected deficit intake"></div>
+            <div class="pace-maint-line" id="paceMaintLine" title="Expected maintenance intake"></div>
+            <div class="pace-bar-fill" id="paceBarFill"></div>
+          </div>
+          <div class="pace-meta-row">
+            <span>0</span>
+            <span id="paceExpectedText">Def: 0 · Maint: 0</span>
+            <span id="paceScaleMaxText">2,300 kcal</span>
+          </div>
         </div>
       </div>
 
@@ -1000,25 +976,6 @@
         <button class="text-action-btn" onclick="undoLastEntry()">↩ Undo Last</button>
         <button class="text-action-btn" onclick="manualSyncNow()">↻ Refresh Cloud</button>
         <button class="text-action-btn danger" onclick="resetCalories()">Reset Today</button>
-      </div>
-    </div>
-
-    <!-- Dynamic Intraday Pace Bar -->
-    <div class="card pace-card">
-      <div class="card-header" style="margin-bottom: 4px;">
-        <h2 class="card-title">Today's Pace</h2>
-        <span class="card-subtitle" id="paceStatusLabel">Calculating...</span>
-      </div>
-      <div class="pace-track-wrap">
-        <div class="pace-band" id="paceBand" title="Expected deficit ±10% band"></div>
-        <div class="pace-expected-line" id="paceExpectedLine" title="Expected deficit intake"></div>
-        <div class="pace-maint-line" id="paceMaintLine" title="Expected maintenance intake"></div>
-        <div class="pace-bar-fill" id="paceBarFill"></div>
-      </div>
-      <div class="pace-meta-row">
-        <span>0</span>
-        <span id="paceExpectedText">Def: 0 · Maint: 0</span>
-        <span id="paceScaleMaxText">2,300 kcal</span>
       </div>
     </div>
 
@@ -1616,25 +1573,19 @@
 
     // --- Rendering ---
     function renderAll(animateHero = false) {
-      renderHero(animateHero);
-      renderPaceChart();
+      renderHeroAndPace(animateHero);
       renderHistoryVisual();
       renderEntries();
       renderHourlyChart();
     }
 
-    function renderHero(animate) {
+    function renderHeroAndPace(animate) {
       const heroEl = document.getElementById("calorieDisplay");
       const badgeEl = document.getElementById("statusBadge");
-      const fillEl = document.getElementById("progressFill");
-      const ceilingTickEl = document.getElementById("ceilingTick");
-      const maintTickEl = document.getElementById("maintTick");
       const pillEl = document.getElementById("settingsPillButton");
 
       const hasKey = Boolean(localStorage.getItem(geminiKeyStorageKey));
       pillEl.textContent = `Goal ≤ ${settings.deficitCeiling.toLocaleString()}${hasKey ? ' · AI Ready' : ''}`;
-      document.getElementById("ceilingLabel").textContent = `Deficit ≤ ${settings.deficitCeiling.toLocaleString()}`;
-      document.getElementById("maintLabel").textContent = `Maint ≤ ${settings.maintCeiling.toLocaleString()}`;
 
       heroEl.textContent = currentCalories.toLocaleString();
       if (animate) {
@@ -1648,47 +1599,9 @@
       const frac = getExpectedFraction(now.getHours() + now.getMinutes() / 60);
       const expectedDef = Math.round(frac * settings.deficitCeiling);
       const expectedMaint = Math.round(frac * settings.maintCeiling);
-      const paceStatus = getPaceStatus(currentCalories, expectedDef, expectedMaint);
-
-      const scaleMax = Math.max(Math.round(settings.maintCeiling * 1.15), currentCalories + 150, 500);
-      ceilingTickEl.style.left = `${Math.min(99, (settings.deficitCeiling / scaleMax) * 100)}%`;
-      maintTickEl.style.left = `${Math.min(99, (settings.maintCeiling / scaleMax) * 100)}%`;
-      fillEl.style.width = `${Math.min(100, (currentCalories / scaleMax) * 100)}%`;
-
-      if (paceStatus === 'over-maint') {
-        const over = Math.round(currentCalories - expectedMaint);
-        heroEl.style.color = "var(--surplus-dark)";
-        badgeEl.className = "status-badge status-surplus";
-        badgeEl.textContent = `+${over.toLocaleString()} kcal above maintenance pace`;
-        fillEl.style.backgroundColor = "var(--surplus)";
-      } else if (paceStatus === 'maint-zone') {
-        const leftToMaint = Math.round(expectedMaint - currentCalories);
-        heroEl.style.color = "var(--maint-dark)";
-        badgeEl.className = "status-badge status-maint";
-        badgeEl.textContent = `Above deficit · ${leftToMaint.toLocaleString()} below maint pace`;
-        fillEl.style.backgroundColor = "var(--maint)";
-      } else if (paceStatus === 'on-pace') {
-        const remaining = Math.max(0, settings.deficitCeiling - currentCalories);
-        heroEl.style.color = "var(--deficit-dark)";
-        badgeEl.className = "status-badge status-deficit";
-        badgeEl.textContent = `On deficit pace (±10%) · ${remaining.toLocaleString()} left today`;
-        fillEl.style.backgroundColor = "var(--deficit)";
-      } else {
-        const belowBand = Math.round(expectedDef * 0.9 - currentCalories);
-        heroEl.style.color = "var(--accent-dark)";
-        badgeEl.className = "status-badge status-behind";
-        badgeEl.textContent = `${belowBand.toLocaleString()} kcal below deficit pace`;
-        fillEl.style.backgroundColor = "var(--accent)";
-      }
-    }
-
-    function renderPaceChart() {
-      const now = new Date();
-      const frac = getExpectedFraction(now.getHours() + now.getMinutes() / 60);
-      const expectedDef = Math.round(frac * settings.deficitCeiling);
-      const expectedMaint = Math.round(frac * settings.maintCeiling);
       const bandLow = expectedDef * 0.9;
       const bandHigh = expectedDef * 1.1;
+      const paceStatus = getPaceStatus(currentCalories, expectedDef, expectedMaint);
 
       const scaleMax = Math.max(settings.maintCeiling, expectedMaint, currentCalories, 100);
       const toPct = val => `${Math.min(100, Math.max(0, (val / scaleMax) * 100))}%`;
@@ -1699,28 +1612,43 @@
       document.getElementById("paceMaintLine").style.left = toPct(expectedMaint);
 
       const fillEl = document.getElementById("paceBarFill");
-      const statusEl = document.getElementById("paceStatusLabel");
+      const paceStatusEl = document.getElementById("paceStatusLabel");
       fillEl.style.width = toPct(currentCalories);
 
-      const status = getPaceStatus(currentCalories, expectedDef, expectedMaint);
       const timeStr = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
-      if (status === 'over-maint') {
+      if (paceStatus === 'over-maint') {
+        const over = Math.round(currentCalories - expectedMaint);
+        heroEl.style.color = "var(--surplus-dark)";
+        badgeEl.className = "status-badge status-surplus";
+        badgeEl.textContent = `+${over.toLocaleString()} kcal above maintenance pace`;
         fillEl.style.backgroundColor = "var(--surplus)";
-        statusEl.style.color = "var(--surplus-dark)";
-        statusEl.textContent = `+${Math.round(currentCalories - expectedMaint)} above maint pace (${timeStr})`;
-      } else if (status === 'maint-zone') {
+        paceStatusEl.style.color = "var(--surplus-dark)";
+        paceStatusEl.textContent = `+${over.toLocaleString()} above maint (${timeStr})`;
+      } else if (paceStatus === 'maint-zone') {
+        const leftToMaint = Math.round(expectedMaint - currentCalories);
+        heroEl.style.color = "var(--maint-dark)";
+        badgeEl.className = "status-badge status-maint";
+        badgeEl.textContent = `Above deficit · ${leftToMaint.toLocaleString()} below maint pace`;
         fillEl.style.backgroundColor = "var(--maint)";
-        statusEl.style.color = "var(--maint-dark)";
-        statusEl.textContent = `Deficit–Maint zone (${timeStr})`;
-      } else if (status === 'on-pace') {
+        paceStatusEl.style.color = "var(--maint-dark)";
+        paceStatusEl.textContent = `Deficit–Maint zone (${timeStr})`;
+      } else if (paceStatus === 'on-pace') {
+        const remaining = Math.max(0, settings.deficitCeiling - currentCalories);
+        heroEl.style.color = "var(--deficit-dark)";
+        badgeEl.className = "status-badge status-deficit";
+        badgeEl.textContent = `On deficit pace (±10%) · ${remaining.toLocaleString()} left today`;
         fillEl.style.backgroundColor = "var(--deficit)";
-        statusEl.style.color = "var(--deficit-dark)";
-        statusEl.textContent = `On deficit pace (${timeStr})`;
+        paceStatusEl.style.color = "var(--deficit-dark)";
+        paceStatusEl.textContent = `On deficit pace (${timeStr})`;
       } else {
+        const belowBand = Math.round(bandLow - currentCalories);
+        heroEl.style.color = "var(--accent-dark)";
+        badgeEl.className = "status-badge status-behind";
+        badgeEl.textContent = `${belowBand.toLocaleString()} kcal below deficit pace`;
         fillEl.style.backgroundColor = "var(--accent)";
-        statusEl.style.color = "var(--accent-dark)";
-        statusEl.textContent = `${Math.round(bandLow - currentCalories)} below pace (${timeStr})`;
+        paceStatusEl.style.color = "var(--accent-dark)";
+        paceStatusEl.textContent = `${belowBand.toLocaleString()} below pace (${timeStr})`;
       }
 
       document.getElementById("paceExpectedText").textContent =
@@ -1914,8 +1842,7 @@
         if (getFirebaseEndpoint()) {
           pullFromCloud(false);
         } else {
-          renderHero(false);
-          renderPaceChart();
+          renderHeroAndPace(false);
         }
       }
     });
