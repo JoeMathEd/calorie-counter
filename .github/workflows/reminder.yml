@@ -1,0 +1,139 @@
+name: Afternoon Calorie Log Reminder
+
+on:
+  schedule:
+    # Runs every hour at :17 past (avoids top-of-the-hour GitHub Actions traffic)
+    - cron: '17 * * * *'
+  workflow_dispatch: # Lets you test manually from the Actions tab
+
+jobs:
+  check-and-notify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check last logged entry and send ntfy alert
+        env:
+          FIREBASE_URL: ${{ secrets.FIREBASE_URL }}
+          FIREBASE_CODE: ${{ secrets.FIREBASE_CODE }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: |
+          node -e '
+            const TZ = "America/Boise";
+            const WINDOW_START_HOUR = 12; // 12:00 PM
+            const WINDOW_END_HOUR = 21;   // 9:00 PM (exclusive: fires through 8:59 PM)
+            const MIN_HOURS_SINCE_LOG = 5;
+
+            const baseUrl = (process.env.FIREBASE_URL || "").trim().replace(/\/+$/, "");
+            const code = encodeURIComponent((process.env.FIREBASE_CODE || "").trim());
+            const topic = (process.env.NTFY_TOPIC || "").trim();
+
+            if (!baseUrl || !code || !topic) {
+              console.error("Missing one or more required secrets: FIREBASE_URL, FIREBASE_CODE, NTFY_TOPIC");
+              process.exit(1);
+            }
+
+            function getLocalParts(date) {
+              const fmt = new Intl.DateTimeFormat("en-US", {
+                timeZone: TZ,
+                year: "numeric",
+                month: "2-digit",
+                day: "2-digit",
+                hour: "2-digit",
+                hour12: false,
+              });
+              const parts = Object.fromEntries(fmt.formatToParts(date).map(p => [p.type, p.value]));
+              return {
+                dateStr: `${parts.year}-${parts.month}-${parts.day}`,
+                hour: parseInt(parts.hour, 10) % 24,
+              };
+            }
+
+            async function main() {
+              const now = new Date();
+              const localNow = getLocalParts(now);
+              const isManual = process.env.GITHUB_EVENT_NAME === "workflow_dispatch";
+
+              console.log(`Local time (${TZ}): ${localNow.dateStr} hour=${localNow.hour}`);
+
+              if (!isManual && (localNow.hour < WINDOW_START_HOUR || localNow.hour >= WINDOW_END_HOUR)) {
+                console.log("Outside 12 PM – 9 PM window. Skipping.");
+                return;
+              }
+
+              const userUrl = `${baseUrl}/users/${code}.json`;
+              const fbRes = await fetch(userUrl);
+              if (!fbRes.ok) {
+                throw new Error(`Firebase fetch failed: HTTP ${fbRes.status}`);
+              }
+
+              const data = await fbRes.json();
+              if (!data) {
+                console.log("No data found in Firebase.");
+                return;
+              }
+
+              // Max once per calendar day (Boise time)
+              if (!isManual && data.lastReminderDate === localNow.dateStr) {
+                console.log(`Already sent reminder today (${localNow.dateStr}). Skipping.`);
+                return;
+              }
+
+              // Prefer the newest logged entry timestamp; fall back to updatedAt
+              let lastTimeIso = data.updatedAt || null;
+              if (Array.isArray(data.entries) && data.entries.length > 0) {
+                const newest = data.entries
+                  .map(e => e && e.timestamp)
+                  .filter(Boolean)
+                  .sort()
+                  .pop();
+                if (newest) lastTimeIso = newest;
+              }
+
+              if (!lastTimeIso) {
+                console.log("No timestamp found to measure against.");
+                return;
+              }
+
+              const lastMs = new Date(lastTimeIso).getTime();
+              const hoursSince = (now.getTime() - lastMs) / (1000 * 60 * 60);
+              console.log(`Last activity: ${lastTimeIso} (${hoursSince.toFixed(2)} hours ago)`);
+
+              if (!isManual && hoursSince < MIN_HOURS_SINCE_LOG) {
+                console.log(`Only ${hoursSince.toFixed(2)}h elapsed (< ${MIN_HOURS_SINCE_LOG}h). Skipping.`);
+                return;
+              }
+
+              const ntfyRes = await fetch(`https://ntfy.sh/${encodeURIComponent(topic)}`, {
+                method: "POST",
+                headers: {
+                  "Title": "Pocket Calorie Log",
+                  "Priority": "high",
+                  "Tags": "fork_and_knife",
+                  "Click": "https://joemathed.github.io/calorie-counter/",
+                  "Actions": "view, Open App, https://joemathed.github.io/calorie-counter/, clear=true"
+                },
+                body: `It has been ${Math.floor(hoursSince)} hours since your last calorie entry.`
+              });
+
+              if (!ntfyRes.ok) {
+                throw new Error(`ntfy push failed: HTTP ${ntfyRes.status}`);
+              }
+
+              // Record today so we never send more than once per day
+              const patchRes = await fetch(`${baseUrl}/users/${code}/lastReminderDate.json`, {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(localNow.dateStr)
+              });
+
+              if (!patchRes.ok) {
+                console.warn(`Warning: failed to save lastReminderDate (HTTP ${patchRes.status})`);
+              }
+
+              console.log("Notification sent and lastReminderDate recorded.");
+            }
+
+            main().catch(err => {
+              console.error(err);
+              process.exit(1);
+            });
+          '
