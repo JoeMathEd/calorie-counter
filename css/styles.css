@@ -350,8 +350,15 @@ h1 {
 }
 
 .model-chart-body {
-  padding: 4px 10px 10px;
+  padding: 8px 10px 10px;
   border-top: 1px solid var(--border);
+}
+
+.model-blend-caption {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 6px;
 }
 
 .model-legend {
@@ -361,7 +368,7 @@ h1 {
   font-size: 0.68rem;
   font-weight: 600;
   color: var(--text-muted);
-  margin: 6px 0 4px;
+  margin: 0 0 4px;
 }
 
 .model-legend-line {
