@@ -137,7 +137,15 @@ function renderIntakeModelChart(model, hourFloat) {
     return pts.join(" ");
   };
 
-  const trapPts = buildPath(model.trapRates);
+  //const trapPts = buildPath(model.trapRates);
+  const trapPts = [
+    [0, 0],
+    [5, 0],
+    [7, 1 / 16],
+    [21, 1 / 16],
+    [23, 0],
+    [24, 0],
+  ].map(([h, r]) => `${xAt(h).toFixed(1)},${yAt(r).toFixed(1)}`).join(" ");
   const blendPts = buildPath(model.blendedRates);
   const areaPts = `${xAt(0).toFixed(1)},${(padT + plotH).toFixed(1)} ${blendPts} ${xAt(24).toFixed(1)},${(padT + plotH).toFixed(1)}`;
   const nowX = xAt(hourFloat).toFixed(1);
