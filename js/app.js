@@ -306,12 +306,16 @@ function renderHeroAndPace(animate) {
   fillEl.style.width = toPct(currentCalories);
 
   const timeStr = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const deficitDiff = settings.deficitCeiling - currentCalories;
+  const remainingText = deficitDiff >= 0
+    ? `${deficitDiff.toLocaleString()} left today`
+    : `${Math.abs(deficitDiff).toLocaleString()} over goal`;
 
   if (paceStatus === 'over-maint') {
     const over = Math.round(currentCalories - expectedMaint);
     heroEl.style.color = "var(--surplus-dark)";
     badgeEl.className = "status-badge status-surplus";
-    badgeEl.textContent = `+${over.toLocaleString()} kcal above maintenance pace`;
+    badgeEl.textContent = `+${over.toLocaleString()} above maint pace · ${remainingText}`;
     fillEl.style.backgroundColor = "var(--surplus)";
     paceStatusEl.style.color = "var(--surplus-dark)";
     paceStatusEl.textContent = `+${over.toLocaleString()} above maint (${timeStr})`;
@@ -319,15 +323,14 @@ function renderHeroAndPace(animate) {
     const leftToMaint = Math.round(expectedMaint - currentCalories);
     heroEl.style.color = "var(--maint-dark)";
     badgeEl.className = "status-badge status-maint";
-    badgeEl.textContent = `Above deficit · ${leftToMaint.toLocaleString()} below maint pace`;
+    badgeEl.textContent = `Deficit–maint zone · ${remainingText}`;
     fillEl.style.backgroundColor = "var(--maint)";
     paceStatusEl.style.color = "var(--maint-dark)";
     paceStatusEl.textContent = `Deficit–Maint zone (${timeStr})`;
   } else if (paceStatus === 'on-pace') {
-    const remaining = Math.max(0, settings.deficitCeiling - currentCalories);
     heroEl.style.color = "var(--deficit-dark)";
     badgeEl.className = "status-badge status-deficit";
-    badgeEl.textContent = `On deficit pace (±10%) · ${remaining.toLocaleString()} left today`;
+    badgeEl.textContent = `On deficit pace (±10%) · ${remainingText}`;
     fillEl.style.backgroundColor = "var(--deficit)";
     paceStatusEl.style.color = "var(--deficit-dark)";
     paceStatusEl.textContent = `On deficit pace (${timeStr})`;
@@ -335,11 +338,12 @@ function renderHeroAndPace(animate) {
     const belowBand = Math.round(bandLow - currentCalories);
     heroEl.style.color = "var(--accent-dark)";
     badgeEl.className = "status-badge status-behind";
-    badgeEl.textContent = `${belowBand.toLocaleString()} kcal below deficit pace`;
+    badgeEl.textContent = `${belowBand.toLocaleString()} below pace · ${remainingText}`;
     fillEl.style.backgroundColor = "var(--accent)";
     paceStatusEl.style.color = "var(--accent-dark)";
     paceStatusEl.textContent = `${belowBand.toLocaleString()} below pace (${timeStr})`;
   }
+
 
   document.getElementById("paceExpectedText").textContent =
     `Def: ${expectedDef.toLocaleString()} · Maint: ${expectedMaint.toLocaleString()}`;
