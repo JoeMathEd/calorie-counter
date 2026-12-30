@@ -1,242 +1,178 @@
-// --- Core State, Settings, Logging Actions & UI Rendering ---
-
-const localStorageKey = "dailyCalorieData";
-const lastResetDateKey = "lastResetDate";
-const dailyTotalsKey = "dailyCalorieTotalsHistory";
-const hourlyHistoryKey = "dailyHourlyHistory";
-const deficitSettingsKey = "calorieDeficitSettings";
-const geminiKeyStorageKey = "geminiApiKey";
-const firebaseConfigKey = "firebaseSyncConfig";
-const maxDailyEntries = 3650;
-const maxHourlyHistoryDays = 30;
+const STORAGE_KEY = "dailyCalorieData";
+const LAST_RESET_DATE_KEY = "lastResetDate";
+const HISTORY_KEY = "dailyCalorieTotalsHistory";
+const HOURLY_HISTORY_KEY = "dailyHourlyHistory";
+const SETTINGS_KEY = "calorieDeficitSettings";
+const GEMINI_KEY_STORAGE = "geminiApiKey";
+const FIREBASE_CONFIG_KEY = "firebaseSyncConfig";
+const MAX_CLOUD_DAYS = 3650; // Keep up to 10 years of daily totals in Firebase
 
 let currentCalories = 0;
 let calorieEntries = [];
-let dailyTotals = [];
+let dailyHistory = [];
 let hourlyHistory = [];
-let settings = { deficitCeiling: 1500, maintCeiling: 2300 };
-let firebaseConfig = { url: "", code: "" };
+let settings = {
+  deficitCeiling: 1500,
+  maintCeiling: 2300,
+  priorConfig: DEFAULT_PRIOR_CONFIG,
+};
+let geminiApiKey = "";
+let firebaseConfig = { url: "", secret: "" };
 let selectedHistoryIndex = null;
-let attachedImageBase64 = null;
-let attachedImageMime = null;
+let lastSyncedAt = 0;
+let attachedPhoto = null;
+let toastTimer = null;
 
-const calorieInput = document.getElementById("calorieInput");
-const entryNoteInput = document.getElementById("entryNote");
-
-// --- Helpers ---
-function getLocalDateISO(dateObj = new Date()) {
-  const year = dateObj.getFullYear();
-  const month = String(dateObj.getMonth() + 1).padStart(2, '0');
-  const day = String(dateObj.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+function getTodayDateString() {
+  return new Date().toDateString();
 }
 
-function getDeficitStatus(calories) {
-  if (calories <= settings.deficitCeiling) return 'deficit';
-  if (calories <= settings.maintCeiling) return 'maint';
-  return 'surplus';
+function toISODate(dateObj) {
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+  const d = String(dateObj.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
 }
 
-function showToast(message) {
-  const toast = document.getElementById("toast");
-  toast.textContent = message;
-  toast.classList.add("show");
-  clearTimeout(toast._timer);
-  toast._timer = setTimeout(() => toast.classList.remove("show"), 2300);
+function formatShortDate(isoStr) {
+  const parts = isoStr.split("-");
+  const d = new Date(parts[0], parts[1] - 1, parts[2]);
+  return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
 }
 
-function triggerHaptic() {
-  if (navigator.vibrate) {
-    navigator.vibrate(15);
-  }
+function showToast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), 2600);
 }
 
-function escapeHTML(str) {
-  return str.replace(/[&<>"']/g, m => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-  }[m]));
-}
-
-// --- Load & Settings ---
-function loadSettings() {
-  const saved = localStorage.getItem(deficitSettingsKey);
-  if (saved) {
+function loadData() {
+  const savedSettings = localStorage.getItem(SETTINGS_KEY);
+  if (savedSettings) {
     try {
-      const parsed = JSON.parse(saved);
-      if (parsed.deficitCeiling > 0 && parsed.maintCeiling >= parsed.deficitCeiling) {
-        settings = parsed;
-      }
+      const parsed = JSON.parse(savedSettings);
+      settings = {
+        deficitCeiling: parsed.deficitCeiling || 1500,
+        maintCeiling: parsed.maintCeiling || 2300,
+        priorConfig: sanitizePriorConfig(parsed.priorConfig),
+      };
     } catch (e) {}
   }
-  document.getElementById("deficitCeilingInput").value = settings.deficitCeiling;
-  document.getElementById("maintCeilingInput").value = settings.maintCeiling;
-  document.getElementById("geminiApiKeyInput").value = localStorage.getItem(geminiKeyStorageKey) || "";
 
-  const savedFb = localStorage.getItem(firebaseConfigKey);
+  geminiApiKey = localStorage.getItem(GEMINI_KEY_STORAGE) || "";
+  const savedFb = localStorage.getItem(FIREBASE_CONFIG_KEY);
   if (savedFb) {
-    try {
-      firebaseConfig = JSON.parse(savedFb);
-    } catch (e) {}
+    try { firebaseConfig = JSON.parse(savedFb); } catch (e) {}
   }
-  document.getElementById("firebaseUrlInput").value = firebaseConfig.url || "";
-  document.getElementById("firebaseSecretCodeInput").value = firebaseConfig.code || "";
-}
+  updateSettingsUI();
 
-async function loadData() {
-  loadSettings();
-
-  const today = new Date().toDateString();
-  const storedLastResetDate = localStorage.getItem(lastResetDateKey);
-
-  const storedDailyTotals = localStorage.getItem(dailyTotalsKey);
-  if (storedDailyTotals) {
-    try { dailyTotals = JSON.parse(storedDailyTotals); } catch (e) { dailyTotals = []; }
+  const savedHistory = localStorage.getItem(HISTORY_KEY);
+  if (savedHistory) {
+    try { dailyHistory = JSON.parse(savedHistory); } catch (e) { dailyHistory = []; }
   }
 
-  const storedHourly = localStorage.getItem(hourlyHistoryKey);
-  if (storedHourly) {
-    try { hourlyHistory = JSON.parse(storedHourly); } catch (e) { hourlyHistory = []; }
+  const savedHourlyHistory = localStorage.getItem(HOURLY_HISTORY_KEY);
+  if (savedHourlyHistory) {
+    try { hourlyHistory = JSON.parse(savedHourlyHistory); } catch (e) { hourlyHistory = []; }
   }
 
-  if (storedLastResetDate && storedLastResetDate !== today) {
-    const yesterdayRaw = localStorage.getItem(localStorageKey);
-    if (yesterdayRaw) {
-      const yesterdayData = JSON.parse(yesterdayRaw);
-      if (yesterdayData && yesterdayData.totalCalories !== undefined) {
-        const yesterdayFormatted = getLocalDateISO(new Date(storedLastResetDate));
-        if (!dailyTotals.some(entry => entry.date === yesterdayFormatted)) {
-          dailyTotals.unshift({
-            date: yesterdayFormatted,
-            total: yesterdayData.totalCalories
-          });
-          if (dailyTotals.length > maxDailyEntries) {
-            dailyTotals = dailyTotals.slice(0, maxDailyEntries);
-          }
+  const today = getTodayDateString();
+  const lastReset = localStorage.getItem(LAST_RESET_DATE_KEY);
+  const savedData = localStorage.getItem(STORAGE_KEY);
+
+  if (savedData) {
+    const parsed = JSON.parse(savedData);
+    currentCalories = parsed.totalCalories || 0;
+    calorieEntries = parsed.entries || [];
+  }
+
+  if (lastReset && lastReset !== today) {
+    if (currentCalories > 0) {
+      const prevDateObj = new Date(lastReset);
+      if (!isNaN(prevDateObj)) {
+        const iso = toISODate(prevDateObj);
+        if (!dailyHistory.some(item => item.date === iso)) {
+          dailyHistory.push({ date: iso, total: currentCalories });
+          dailyHistory.sort((a, b) => a.date.localeCompare(b.date));
+          dailyHistory = dailyHistory.slice(-MAX_CLOUD_DAYS);
+          localStorage.setItem(HISTORY_KEY, JSON.stringify(dailyHistory));
         }
-        if (Array.isArray(yesterdayData.entries) && yesterdayData.entries.length > 0 &&
-            !hourlyHistory.some(h => h.date === yesterdayFormatted)) {
-          hourlyHistory.unshift({
-            date: yesterdayFormatted,
-            bins: buildHourlyBins(yesterdayData.entries, storedLastResetDate)
-          });
-          if (hourlyHistory.length > maxHourlyHistoryDays) {
-            hourlyHistory = hourlyHistory.slice(0, maxHourlyHistoryDays);
-          }
-        }
+        const bins = new Array(24).fill(0);
+        calorieEntries.forEach(e => {
+          const hr = new Date(e.timestamp).getHours();
+          if (hr >= 0 && hr < 24) bins[hr] += (e.calories || 0);
+        });
+        const hIdx = hourlyHistory.findIndex(item => item.date === iso);
+        if (hIdx >= 0) hourlyHistory[hIdx] = { date: iso, bins };
+        else hourlyHistory.push({ date: iso, bins });
+        hourlyHistory.sort((a, b) => a.date.localeCompare(b.date));
+        hourlyHistory = hourlyHistory.slice(-30);
+        localStorage.setItem(HOURLY_HISTORY_KEY, JSON.stringify(hourlyHistory));
       }
     }
     currentCalories = 0;
     calorieEntries = [];
-  } else if (storedLastResetDate === today) {
-    const storedData = localStorage.getItem(localStorageKey);
-    if (storedData) {
-      const parsedData = JSON.parse(storedData);
-      currentCalories = parsedData.totalCalories || 0;
-      calorieEntries = parsedData.entries || [];
-    }
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ totalCalories: 0, entries: [] }));
+    localStorage.setItem(LAST_RESET_DATE_KEY, today);
+  } else if (!lastReset) {
+    localStorage.setItem(LAST_RESET_DATE_KEY, today);
   }
 
-  saveLocalOnly();
-  renderAll();
+  updateUI(false);
 
   if (getFirebaseEndpoint()) {
-    await pullFromCloud(true);
+    pullFromCloud(true);
   }
 }
 
-function toggleSettingsDrawer() {
-  document.getElementById("settingsDrawer").classList.toggle("open");
+function saveData(shouldSync = true) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({
+    totalCalories: currentCalories,
+    entries: calorieEntries,
+  }));
+  localStorage.setItem(LAST_RESET_DATE_KEY, getTodayDateString());
+  if (shouldSync) pushToCloud();
 }
 
-async function saveSettings() {
-  const defVal = parseInt(document.getElementById("deficitCeilingInput").value, 10);
-  const maintVal = parseInt(document.getElementById("maintCeilingInput").value, 10);
-  const apiKeyVal = document.getElementById("geminiApiKeyInput").value.trim();
-  const fbUrlVal = document.getElementById("firebaseUrlInput").value.trim();
-  const fbCodeVal = document.getElementById("firebaseSecretCodeInput").value.trim();
-
-  if (isNaN(defVal) || isNaN(maintVal) || defVal < 500 || maintVal < defVal) {
-    alert("Maintenance calories should be greater than or equal to your Deficit Goal.");
-    return;
-  }
-
-  settings = { deficitCeiling: defVal, maintCeiling: maintVal };
-  localStorage.setItem(deficitSettingsKey, JSON.stringify(settings));
-
-  if (apiKeyVal) {
-    localStorage.setItem(geminiKeyStorageKey, apiKeyVal);
-  } else {
-    localStorage.removeItem(geminiKeyStorageKey);
-  }
-
-  const prevEndpoint = getFirebaseEndpoint();
-  firebaseConfig = { url: fbUrlVal, code: fbCodeVal };
-  localStorage.setItem(firebaseConfigKey, JSON.stringify(firebaseConfig));
-  const newEndpoint = getFirebaseEndpoint();
-
-  document.getElementById("settingsDrawer").classList.remove("open");
-  renderAll();
-
-  if (newEndpoint) {
-    if (newEndpoint !== prevEndpoint) {
-      await pullFromCloud(true);
-    } else {
-      await pushToCloud();
-    }
-    showToast("Settings saved & synced with Firebase");
-  } else {
-    setSyncStatus("📴 Local storage only");
-    showToast("Settings saved locally");
-  }
-}
-
-// --- Logging Actions ---
-function addCalorieEntry(amount, note = "") {
+function addEntry(amount, note = "") {
   if (isNaN(amount) || amount <= 0) return;
-
-  currentCalories += amount;
+  const cleanNote = note.trim();
   calorieEntries.push({
-    type: 'add',
-    amount: amount,
-    note: note.trim(),
-    timestamp: new Date().toISOString()
+    calories: amount,
+    timestamp: new Date().toISOString(),
+    note: cleanNote,
   });
-
-  triggerHaptic();
-  saveData();
-  renderAll(true);
-  showToast(`+${amount} kcal logged`);
+  currentCalories += amount;
+  saveData(true);
+  updateUI(true);
+  showToast(`Logged +${amount} kcal${cleanNote ? ` (${cleanNote})` : ""}`);
 }
 
 function quickLog(amount) {
-  addCalorieEntry(amount, "");
+  addEntry(amount, "Quick add");
 }
 
 function adjustInput(delta) {
-  let val = parseInt(calorieInput.value, 10) || 0;
-  val = Math.max(10, val + delta);
-  calorieInput.value = val;
+  const input = document.getElementById("calorieInput");
+  let val = parseInt(input.value, 10) || 0;
+  val = Math.max(1, val + delta);
+  input.value = val;
 }
 
 function logFromInput() {
-  const amount = parseInt(calorieInput.value, 10);
+  const input = document.getElementById("calorieInput");
+  const noteInput = document.getElementById("entryNote");
+  const amount = parseInt(input.value, 10);
   if (isNaN(amount) || amount <= 0) {
-    alert("Please enter a positive calorie amount.");
+    showToast("Enter a valid calorie amount");
     return;
   }
-  addCalorieEntry(amount, entryNoteInput.value);
-  calorieInput.value = "100";
-  entryNoteInput.value = "";
+  addEntry(amount, noteInput.value);
+  noteInput.value = "";
   clearAttachedPhoto();
-}
-
-function deleteEntry(indexFromOriginal) {
-  const removed = calorieEntries.splice(indexFromOriginal, 1)[0];
-  if (!removed) return;
-  currentCalories = Math.max(0, currentCalories - removed.amount);
-  saveData();
-  renderAll();
-  showToast(`Removed ${removed.amount} kcal`);
+  input.value = 100;
 }
 
 function undoLastEntry() {
@@ -244,22 +180,36 @@ function undoLastEntry() {
     showToast("Nothing to undo");
     return;
   }
-  deleteEntry(calorieEntries.length - 1);
+  const removed = calorieEntries.pop();
+  currentCalories = Math.max(0, currentCalories - removed.calories);
+  saveData(true);
+  updateUI(true);
+  showToast(`Removed ${removed.calories} kcal`);
+}
+
+function deleteEntry(indexFromTop) {
+  const actualIndex = calorieEntries.length - 1 - indexFromTop;
+  const removed = calorieEntries.splice(actualIndex, 1)[0];
+  currentCalories = Math.max(0, currentCalories - removed.calories);
+  saveData(true);
+  updateUI(true);
+  showToast(`Deleted ${removed.calories} kcal entry`);
 }
 
 function resetCalories() {
-  if (confirm("Reset today's calories and entries to 0? Past days will remain intact.")) {
+  if (currentCalories === 0 && calorieEntries.length === 0) return;
+  if (confirm("Reset today's calorie log to 0? (Past days stay saved)")) {
     currentCalories = 0;
     calorieEntries = [];
-    saveData();
-    renderAll();
-    showToast("Today reset to 0");
+    saveData(true);
+    updateUI(false);
+    showToast("Today's log reset");
   }
 }
 
-// --- Rendering ---
-function renderAll(animateHero = false) {
-  renderHeroAndPace(animateHero);
+function updateUI(animate = false) {
+  renderHeroAndPace(animate);
+  renderIntakeModelChart();
   renderHistoryVisual();
   renderEntries();
   renderHourlyChart();
@@ -268,66 +218,74 @@ function renderAll(animateHero = false) {
 function renderHeroAndPace(animate) {
   const heroEl = document.getElementById("calorieDisplay");
   const badgeEl = document.getElementById("statusBadge");
-  const pillEl = document.getElementById("settingsPillButton");
-
-  const hasKey = Boolean(localStorage.getItem(geminiKeyStorageKey));
-  pillEl.textContent = `Goal ≤ ${settings.deficitCeiling.toLocaleString()}${hasKey ? ' · AI Ready' : ''}`;
-
   heroEl.textContent = currentCalories.toLocaleString();
+
   if (animate) {
     heroEl.classList.remove("bump");
     void heroEl.offsetWidth;
     heroEl.classList.add("bump");
-    setTimeout(() => heroEl.classList.remove("bump"), 220);
+    setTimeout(() => heroEl.classList.remove("bump"), 180);
   }
 
   const now = new Date();
   const hourFloat = now.getHours() + now.getMinutes() / 60;
-  const model = getBlendedModel();
-  const frac = getBlendedExpectedFraction(hourFloat, model);
-  renderIntakeModelChart(model, hourFloat);
+  const frac = getBlendedExpectedFraction(hourFloat);
 
-  const expectedDef = Math.round(frac * settings.deficitCeiling);
-  const expectedMaint = Math.round(frac * settings.maintCeiling);
-  const bandLow = expectedDef * 0.9;
-  const bandHigh = expectedDef * 1.1;
-  const paceStatus = getPaceStatus(currentCalories, expectedDef, expectedMaint);
+  const expectedDeficit = settings.deficitCeiling * frac;
+  const expectedMaint = settings.maintCeiling * frac;
+  const bandLow = expectedDeficit * 0.90;
+  const bandHigh = expectedDeficit * 1.10;
 
-  const scaleMax = Math.max(settings.maintCeiling, expectedMaint, currentCalories, 100);
-  const toPct = val => `${Math.min(100, Math.max(0, (val / scaleMax) * 100))}%`;
+  let paceStatus;
+  if (currentCalories > expectedMaint) {
+    paceStatus = 'over-maint';
+  } else if (currentCalories > bandHigh) {
+    paceStatus = 'maint-zone';
+  } else if (currentCalories >= bandLow) {
+    paceStatus = 'on-pace';
+  } else {
+    paceStatus = 'behind';
+  }
 
-  document.getElementById("paceBand").style.left = toPct(bandLow);
-  document.getElementById("paceBand").style.width = toPct(bandHigh - bandLow);
-  document.getElementById("paceExpectedLine").style.left = toPct(expectedDef);
-  document.getElementById("paceMaintLine").style.left = toPct(expectedMaint);
+  const scaleMax = Math.max(settings.maintCeiling, currentCalories, 2000);
+  const pct = (val) => Math.min(100, Math.max(0, (val / scaleMax) * 100));
+
+  const bandEl = document.getElementById("paceBand");
+  bandEl.style.left = `${pct(bandLow)}%`;
+  bandEl.style.width = `${Math.max(0, pct(bandHigh) - pct(bandLow))}%`;
+
+  document.getElementById("paceExpectedLine").style.left = `${pct(expectedDeficit)}%`;
+  document.getElementById("paceMaintLine").style.left = `${pct(expectedMaint)}%`;
 
   const fillEl = document.getElementById("paceBarFill");
-  const paceStatusEl = document.getElementById("paceStatusLabel");
-  fillEl.style.width = toPct(currentCalories);
+  fillEl.style.width = `${pct(currentCalories)}%`;
 
+  const paceStatusEl = document.getElementById("paceStatusLabel");
   const timeStr = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const deficitDiff = settings.deficitCeiling - currentCalories;
+  const remainingText = deficitDiff >= 0
+    ? `${deficitDiff.toLocaleString()} left today`
+    : `${Math.abs(deficitDiff).toLocaleString()} over goal`;
 
   if (paceStatus === 'over-maint') {
     const over = Math.round(currentCalories - expectedMaint);
     heroEl.style.color = "var(--surplus-dark)";
     badgeEl.className = "status-badge status-surplus";
-    badgeEl.textContent = `+${over.toLocaleString()} kcal above maintenance pace`;
+    badgeEl.textContent = remainingText;
     fillEl.style.backgroundColor = "var(--surplus)";
     paceStatusEl.style.color = "var(--surplus-dark)";
     paceStatusEl.textContent = `+${over.toLocaleString()} above maint (${timeStr})`;
   } else if (paceStatus === 'maint-zone') {
-    const leftToMaint = Math.round(expectedMaint - currentCalories);
     heroEl.style.color = "var(--maint-dark)";
     badgeEl.className = "status-badge status-maint";
-    badgeEl.textContent = `Above deficit · ${leftToMaint.toLocaleString()} below maint pace`;
+    badgeEl.textContent = remainingText;
     fillEl.style.backgroundColor = "var(--maint)";
     paceStatusEl.style.color = "var(--maint-dark)";
     paceStatusEl.textContent = `Deficit–Maint zone (${timeStr})`;
   } else if (paceStatus === 'on-pace') {
-    const remaining = Math.max(0, settings.deficitCeiling - currentCalories);
     heroEl.style.color = "var(--deficit-dark)";
     badgeEl.className = "status-badge status-deficit";
-    badgeEl.textContent = `On deficit pace (±10%) · ${remaining.toLocaleString()} left today`;
+    badgeEl.textContent = remainingText;
     fillEl.style.backgroundColor = "var(--deficit)";
     paceStatusEl.style.color = "var(--deficit-dark)";
     paceStatusEl.textContent = `On deficit pace (${timeStr})`;
@@ -335,200 +293,208 @@ function renderHeroAndPace(animate) {
     const belowBand = Math.round(bandLow - currentCalories);
     heroEl.style.color = "var(--accent-dark)";
     badgeEl.className = "status-badge status-behind";
-    badgeEl.textContent = `${belowBand.toLocaleString()} kcal below deficit pace`;
+    badgeEl.textContent = remainingText;
     fillEl.style.backgroundColor = "var(--accent)";
     paceStatusEl.style.color = "var(--accent-dark)";
     paceStatusEl.textContent = `${belowBand.toLocaleString()} below pace (${timeStr})`;
   }
 
   document.getElementById("paceExpectedText").textContent =
-    `Def: ${expectedDef.toLocaleString()} · Maint: ${expectedMaint.toLocaleString()}`;
-  document.getElementById("paceScaleMaxText").textContent =
-    `${Math.round(scaleMax).toLocaleString()} kcal`;
+    `Def: ${Math.round(expectedDeficit).toLocaleString()} · Maint: ${Math.round(expectedMaint).toLocaleString()}`;
+  document.getElementById("paceScaleMaxText").textContent = `${scaleMax.toLocaleString()} kcal`;
+}
+
+function classifyDay(total) {
+  if (total <= settings.deficitCeiling) {
+    return { label: "Deficit", color: "var(--deficit)", bg: "var(--deficit-bg)", text: "var(--deficit-dark)" };
+  }
+  if (total <= settings.maintCeiling) {
+    return { label: "Maintenance", color: "var(--maint)", bg: "var(--maint-bg)", text: "var(--maint-dark)" };
+  }
+  return { label: "Surplus", color: "var(--surplus)", bg: "var(--surplus-bg)", text: "var(--surplus-dark)" };
 }
 
 function renderHistoryVisual() {
   const container = document.getElementById("historyVisualContainer");
-  const summaryEl = document.getElementById("deficitStreakSummary");
-  const weeklyBannerEl = document.getElementById("weeklySummaryBanner");
+  const summaryBanner = document.getElementById("weeklySummaryBanner");
+  const streakLabel = document.getElementById("deficitStreakSummary");
 
-  const pastChronological = [...dailyTotals].slice(0, 13).reverse();
-  const todayISO = getLocalDateISO();
-  const combinedDays = [
-    ...pastChronological.map(d => ({ ...d, isToday: false })),
-    { date: todayISO, total: currentCalories, isToday: true }
-  ];
+  const combined = [...dailyHistory];
+  const todayISO = toISODate(new Date());
+  const existingTodayIdx = combined.findIndex(d => d.date === todayISO);
+  if (currentCalories > 0) {
+    if (existingTodayIdx >= 0) combined[existingTodayIdx].total = currentCalories;
+    else combined.push({ date: todayISO, total: currentCalories, isToday: true });
+  }
+  combined.sort((a, b) => a.date.localeCompare(b.date));
 
-  const last7 = combinedDays.slice(-7);
-  const sevenDayActual = last7.reduce((sum, d) => sum + d.total, 0);
-  const sevenDayBudget = last7.length * settings.deficitCeiling;
-  const sevenDayNet = sevenDayActual - sevenDayBudget;
+  if (combined.length === 0) {
+    streakLabel.textContent = "0 days logged";
+    summaryBanner.style.background = "var(--surface-subtle)";
+    summaryBanner.style.color = "var(--text-muted)";
+    summaryBanner.innerHTML = `<span>Log today's meals to start your streak</span>`;
+    container.innerHTML = `<div class="empty-state">Each day's total saves automatically at midnight.</div>`;
+    return;
+  }
 
-  if (sevenDayNet <= 0) {
-    const banked = Math.abs(sevenDayNet);
-    weeklyBannerEl.style.background = "var(--deficit-bg)";
-    weeklyBannerEl.style.color = "var(--deficit-dark)";
-    weeklyBannerEl.innerHTML = `
-      <span>${last7.length}-Day Deficit Bank</span>
-      <span>${banked.toLocaleString()} kcal under target ceiling</span>
+  const recentCompleted = combined.filter(d => d.date !== todayISO && !d.isToday).slice(-7);
+  if (recentCompleted.length > 0) {
+    const bankDelta = recentCompleted.reduce((acc, d) => acc + (settings.deficitCeiling - d.total), 0);
+    const isUnder = bankDelta >= 0;
+    summaryBanner.style.background = isUnder ? "var(--deficit-bg)" : "var(--maint-bg)";
+    summaryBanner.style.color = isUnder ? "var(--deficit-dark)" : "var(--maint-dark)";
+    summaryBanner.innerHTML = `
+      <span>${recentCompleted.length}-Day Deficit Bank</span>
+      <span>${Math.abs(bankDelta).toLocaleString()} kcal ${isUnder ? "under" : "over"} target ceiling</span>
     `;
   } else {
-    weeklyBannerEl.style.background = "var(--maint-bg)";
-    weeklyBannerEl.style.color = "var(--maint-dark)";
-    weeklyBannerEl.innerHTML = `
-      <span>${last7.length}-Day Net vs. Deficit Goal</span>
-      <span>+${sevenDayNet.toLocaleString()} kcal over target ceiling</span>
-    `;
+    summaryBanner.style.background = "var(--surface-subtle)";
+    summaryBanner.style.color = "var(--text-muted)";
+    summaryBanner.innerHTML = `<span>Today is your first tracked day</span><span>Goal ≤ ${settings.deficitCeiling.toLocaleString()} kcal</span>`;
   }
 
-  const inDeficitCount = combinedDays.filter(d => getDeficitStatus(d.total) === 'deficit').length;
-  summaryEl.textContent = `${inDeficitCount} of ${combinedDays.length} days in deficit`;
+  const deficitDays = combined.filter(d => d.total <= settings.deficitCeiling).length;
+  streakLabel.textContent = `${deficitDays} of ${combined.length} days in deficit`;
 
-  if (selectedHistoryIndex === null || selectedHistoryIndex >= combinedDays.length) {
-    selectedHistoryIndex = combinedDays.length - 1;
-  }
+  const displayDays = combined.slice(-365);
+  const maxVal = Math.max(settings.maintCeiling * 1.15, ...displayDays.map(d => d.total), 100);
+  const ceilingLineBottom = Math.min(92, (settings.deficitCeiling / maxVal) * 100);
 
-  const highestLogged = Math.max(...combinedDays.map(d => d.total), settings.maintCeiling * 1.1, 500);
-  const ceilingLineBottomPct = (settings.deficitCeiling / highestLogged) * 100;
-
-  const barsHTML = combinedDays.map((day, idx) => {
-    const status = getDeficitStatus(day.total);
-    const colorVar = status === 'deficit' ? 'var(--deficit)' : status === 'maint' ? 'var(--maint)' : 'var(--surplus)';
-    const heightPct = Math.max(4, Math.min(100, (day.total / highestLogged) * 100));
-    const dateObj = new Date(day.date + 'T00:00:00');
-    const shortLabel = day.isToday ? 'Today' : `${dateObj.getMonth() + 1}/${dateObj.getDate()}`;
-    const showTick = combinedDays.length <= 7 || idx % 2 === 0 || day.isToday;
-
-    return `
-      <div class="history-bar-col ${idx === selectedHistoryIndex ? 'active' : ''}"
-           onclick="selectHistoryBar(${idx})"
-           title="${shortLabel}: ${day.total} kcal">
-        <div class="history-bar ${day.isToday ? 'is-today' : ''}" style="height: ${heightPct}%; background: ${colorVar};"></div>
-        ${showTick ? `<span class="history-date-tick">${shortLabel}</span>` : ''}
+  let barsHtml = `
+    <div class="history-chart-wrap" id="historyChartScroll">
+      <div class="ceiling-ref-line" style="bottom: calc(26px + (100% - 48px) * ${ceilingLineBottom / 100});">
+        <span class="ceiling-ref-tag">≤ ${settings.deficitCeiling.toLocaleString()}</span>
       </div>
-    `;
-  }).join('');
-
-  const selectedDay = combinedDays[selectedHistoryIndex];
-  const selDate = selectedDay.isToday
-    ? 'Today (Live)'
-    : new Date(selectedDay.date + 'T00:00:00').toLocaleDateString('en-US', {
-        weekday: 'short', month: 'short', day: 'numeric'
-      });
-  const selStatus = getDeficitStatus(selectedDay.total);
-  const selDiff = selectedDay.total - settings.deficitCeiling;
-  const diffBadge = selDiff <= 0
-    ? `${Math.abs(selDiff).toLocaleString()} under goal`
-    : `+${selDiff.toLocaleString()} over goal`;
-  const selColor = selStatus === 'deficit' ? 'var(--deficit-dark)' : selStatus === 'maint' ? 'var(--maint-dark)' : 'var(--surplus-dark)';
-
-  const rowsHTML = [...combinedDays].reverse().slice(0, 365).map(day => {
-    const status = getDeficitStatus(day.total);
-    const bg = status === 'deficit' ? 'var(--deficit-bg)' : status === 'maint' ? 'var(--maint-bg)' : 'var(--surplus-bg)';
-    const fg = status === 'deficit' ? 'var(--deficit-dark)' : status === 'maint' ? 'var(--maint-dark)' : 'var(--surplus-dark)';
-    const diff = day.total - settings.deficitCeiling;
-    const deltaText = diff <= 0 ? `-${Math.abs(diff)} kcal` : `+${diff} kcal`;
-    const formatted = day.isToday
-      ? 'Today (In Progress)'
-      : new Date(day.date + 'T00:00:00').toLocaleDateString('en-US', {
-          weekday: 'short', month: 'short', day: 'numeric'
-        });
-    return `
-      <div class="history-row-item" style="background: ${bg}; color: ${fg};">
-        <span>${formatted}</span>
-        <span>${day.total.toLocaleString()} kcal (${deltaText})</span>
-      </div>
-    `;
-  }).join('');
-
-  container.innerHTML = `
-    <div class="history-chart-wrap">
-      <div class="ceiling-ref-line" style="bottom: calc(26px + ${ceilingLineBottomPct * 0.72}%);">
-        <span class="ceiling-ref-tag">Goal ${settings.deficitCeiling.toLocaleString()}</span>
-      </div>
-      ${barsHTML}
-    </div>
-    <div class="history-inspector">
-      <span>${selDate}</span>
-      <span style="color: ${selColor};">${selectedDay.total.toLocaleString()} kcal (${diffBadge})</span>
-    </div>
-    <div class="history-pills">${rowsHTML}</div>
   `;
+
+  displayDays.forEach((day, idx) => {
+    const cls = classifyDay(day.total);
+    const heightPct = Math.max(4, (day.total / maxVal) * 100);
+    const isToday = day.date === todayISO || day.isToday;
+    const shortLabel = isToday ? "Today" : formatShortDate(day.date);
+    const showTick = displayDays.length <= 10 || idx === 0 || idx === displayDays.length - 1 || idx % Math.ceil(displayDays.length / 5) === 0;
+    const activeCls = selectedHistoryIndex === idx ? "active" : "";
+
+    barsHtml += `
+      <div class="history-bar-col ${activeCls}" onclick="inspectHistoryDay(${idx}, '${day.date}', ${day.total}, ${isToday})" title="${shortLabel}: ${day.total.toLocaleString()} kcal (${cls.label})">
+        <div class="history-bar ${isToday ? "is-today" : ""}" style="height: ${heightPct}%; background: ${cls.color};"></div>
+        ${showTick ? `<span class="history-date-tick">${shortLabel}</span>` : ""}
+      </div>
+    `;
+  });
+
+  barsHtml += `</div>`;
+
+  const inspectDay = selectedHistoryIndex !== null && displayDays[selectedHistoryIndex]
+    ? displayDays[selectedHistoryIndex]
+    : displayDays[displayDays.length - 1];
+  const iCls = classifyDay(inspectDay.total);
+  const iLabel = inspectDay.date === todayISO || inspectDay.isToday ? "Today (in progress)" : formatShortDate(inspectDay.date);
+  const diff = settings.deficitCeiling - inspectDay.total;
+  const diffText = diff >= 0 ? `${diff.toLocaleString()} under goal` : `${Math.abs(diff).toLocaleString()} above goal`;
+
+  barsHtml += `
+    <div class="history-inspector" id="historyInspector">
+      <span>${iLabel}</span>
+      <span style="color: ${iCls.text};">${inspectDay.total.toLocaleString()} kcal · ${iCls.label} (${diffText})</span>
+    </div>
+  `;
+
+  barsHtml += `<div class="history-pills">`;
+  [...displayDays].reverse().forEach(day => {
+    const cls = classifyDay(day.total);
+    const isToday = day.date === todayISO || day.isToday;
+    barsHtml += `
+      <div class="history-row-item" style="background: ${cls.bg}; color: ${cls.text};">
+        <span>${isToday ? "Today" : formatShortDate(day.date)}</span>
+        <span>${day.total.toLocaleString()} kcal · ${cls.label}</span>
+      </div>
+    `;
+  });
+  barsHtml += `</div>`;
+
+  container.innerHTML = barsHtml;
+
+  const scroller = document.getElementById("historyChartScroll");
+  if (scroller) scroller.scrollLeft = scroller.scrollWidth;
 }
 
-function selectHistoryBar(idx) {
+function inspectHistoryDay(idx, dateStr, total, isToday) {
   selectedHistoryIndex = idx;
   renderHistoryVisual();
 }
 
 function renderEntries() {
-  const listEl = document.getElementById("calorieEntries");
-  document.getElementById("entryCountLabel").textContent =
-    `${calorieEntries.length} ${calorieEntries.length === 1 ? 'entry' : 'entries'}`;
+  const container = document.getElementById("calorieEntries");
+  const countLabel = document.getElementById("entryCountLabel");
+  countLabel.textContent = `${calorieEntries.length} ${calorieEntries.length === 1 ? "entry" : "entries"}`;
 
   if (calorieEntries.length === 0) {
-    listEl.innerHTML = `<div class="empty-state">No calories logged yet today. Tap a Quick Add button or use ✨ AI above.</div>`;
+    container.innerHTML = `<div class="empty-state">No entries logged yet today.</div>`;
     return;
   }
 
-  const itemsHTML = calorieEntries
-    .map((entry, originalIdx) => ({ entry, originalIdx }))
-    .reverse()
-    .map(({ entry, originalIdx }) => {
-      const timeStr = new Date(entry.timestamp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-      const noteText = entry.note ? `${escapeHTML(entry.note)} · ` : '';
-      return `
-        <div class="entry-item">
-          <div class="entry-left">
-            <span class="entry-kcal">+${entry.amount.toLocaleString()} kcal</span>
-            <span class="entry-meta">${noteText}${timeStr}</span>
-          </div>
-          <button class="delete-entry-btn" onclick="deleteEntry(${originalIdx})" title="Delete entry">×</button>
+  container.innerHTML = calorieEntries.slice().reverse().map((entry, idx) => {
+    const time = new Date(entry.timestamp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    const noteText = entry.note ? `${entry.note} · ` : "";
+    return `
+      <div class="entry-item">
+        <div class="entry-left">
+          <span class="entry-kcal">+${entry.calories.toLocaleString()} kcal</span>
+          <span class="entry-meta">${noteText}${time}</span>
         </div>
-      `;
-    })
-    .join('');
-
-  listEl.innerHTML = itemsHTML;
+        <button class="delete-entry-btn" onclick="deleteEntry(${idx})" title="Delete entry">×</button>
+      </div>
+    `;
+  }).join("");
 }
 
 function renderHourlyChart() {
-  const hourlyData = buildHourlyBins(calorieEntries, new Date().toDateString());
-  const maxHourly = Math.max(...hourlyData);
-  document.getElementById("maxBarValue").textContent = `${maxHourly.toLocaleString()} kcal`;
+  const chart = document.getElementById("hourlyChart");
+  const bins = new Array(24).fill(0);
+  calorieEntries.forEach(e => {
+    const hr = new Date(e.timestamp).getHours();
+    if (hr >= 0 && hr < 24) bins[hr] += e.calories;
+  });
 
-  const chartEl = document.getElementById("hourlyChart");
-  const tickLabels = { 0: '12a', 6: '6a', 12: '12p', 18: '6p', 23: '11p' };
+  const maxBin = Math.max(...bins, 1);
+  const actualMax = Math.max(...bins);
+  document.getElementById("maxBarValue").textContent = `${actualMax.toLocaleString()} kcal`;
 
-  chartEl.innerHTML = hourlyData.map((val, hour) => {
-    const heightPct = maxHourly > 0 ? Math.max(val > 0 ? 6 : 0, (val / maxHourly) * 100) : 0;
-    const label = tickLabels[hour] ? `<span class="hour-tick">${tickLabels[hour]}</span>` : '';
+  chart.innerHTML = bins.map((val, hr) => {
+    const heightPct = val > 0 ? Math.max(6, (val / maxBin) * 100) : 0;
+    const tick = (hr % 6 === 0) ? (hr === 0 ? "12a" : hr === 12 ? "12p" : hr < 12 ? `${hr}a` : `${hr - 12}p`) : "";
     return `
-      <div class="hour-col" title="${hour}:00 — ${val} kcal">
+      <div class="hour-col" title="${hr}:00 — ${val} kcal">
         <div class="hour-bar" style="height: ${heightPct}%;"></div>
-        ${label}
+        ${tick ? `<span class="hour-tick">${tick}</span>` : ""}
       </div>
     `;
-  }).join('');
+  }).join("");
 }
 
-// --- Event Listeners & Boot ---
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") {
-    if (getFirebaseEndpoint()) {
-      pullFromCloud(false);
+document.getElementById("calorieInput").addEventListener("keydown", e => {
+  if (e.key === "Enter") logFromInput();
+});
+document.getElementById("entryNote").addEventListener("keydown", e => {
+  if (e.key === "Enter") {
+    if (geminiApiKey && document.getElementById("entryNote").value.trim()) {
+      estimateWithGemini();
     } else {
-      renderHeroAndPace(false);
+      logFromInput();
     }
   }
 });
 
-calorieInput.addEventListener("keydown", e => {
-  if (e.key === "Enter") logFromInput();
-});
+// Refresh pace bar live every minute so the marker glides across the day
+setInterval(() => {
+  renderHeroAndPace(false);
+  renderIntakeModelChart();
+}, 60000);
 
-entryNoteInput.addEventListener("keydown", e => {
-  if (e.key === "Enter") estimateWithGemini();
+window.addEventListener("load", loadData);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && getFirebaseEndpoint()) {
+    pullFromCloud(true);
+  }
 });
-
-window.onload = loadData;
