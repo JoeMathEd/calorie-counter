@@ -1,6 +1,6 @@
 :root {
-  --navy: #1E2340;
-  --navy-light: #2B325C;
+  --brand: #064E3B;
+  --brand-light: #0F766E;
   --bg: #EEF2F7;
   --surface: #FFFFFF;
   --surface-subtle: #F8FAFC;
@@ -38,7 +38,7 @@
 
 body {
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-  background: linear-gradient(180deg, #DDE5F0 0%, var(--bg) 240px);
+  background: linear-gradient(180deg, #DCECE7 0%, var(--bg) 240px);
   color: var(--text);
   margin: 0;
   padding: 12px 12px 52px;
@@ -78,7 +78,7 @@ body {
 }
 
 .hero-banner {
-  background: linear-gradient(135deg, var(--navy) 0%, var(--navy-light) 100%);
+  background: linear-gradient(135deg, var(--brand) 0%, var(--brand-light) 100%);
   padding: 16px;
   color: #FFFFFF;
   position: relative;
@@ -93,7 +93,7 @@ body {
   width: 150px;
   height: 150px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(16, 185, 129, 0.30) 0%, rgba(14, 165, 233, 0.14) 55%, transparent 75%);
+  background: radial-gradient(circle, rgba(14, 165, 233, 0.28) 0%, rgba(16, 185, 129, 0.14) 55%, transparent 75%);
   pointer-events: none;
 }
 
@@ -869,7 +869,7 @@ body {
 }
 
 .history-bar.is-today {
-  outline: 2px dashed var(--navy);
+  outline: 2px dashed var(--brand);
   outline-offset: -2px;
 }
 
@@ -987,7 +987,7 @@ body {
   bottom: 20px;
   left: 50%;
   transform: translateX(-50%) translateY(80px);
-  background: var(--navy);
+  background: var(--brand);
   color: #FFFFFF;
   padding: 10px 18px;
   border-radius: 999px;
