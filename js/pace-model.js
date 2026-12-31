@@ -1,245 +1,240 @@
+// --- Truncated 3-Gaussian + Empirical Intake Model (Compound-Meal Variance) ---
+
 const DEFAULT_PRIOR_CONFIG = {
-  windowStart: 7,   // 7:00 AM (0 rate before this)
-  windowEnd: 20,    // 8:00 PM (0 rate after this; ~2-3 hrs before sleep)
+  windowStart: 7,
+  windowEnd: 20,
   meals: [
     { name: "Breakfast", weight: 0.30, mu: 8.0,  sigma: 1.0 },
     { name: "Lunch",     weight: 0.40, mu: 12.5, sigma: 1.0 },
-    { name: "Dinner",    weight: 0.30, mu: 18.0, sigma: 1.0 },
-  ],
+    { name: "Dinner",    weight: 0.30, mu: 18.0, sigma: 1.0 }
+  ]
 };
 
-function sanitizePriorConfig(raw) {
-  const base = DEFAULT_PRIOR_CONFIG;
-  const src = raw && typeof raw === "object" ? raw : {};
+// Standard normal PDF & CDF (Abramowitz & Stegun approximation)
+function normalPdf(x) {
+  return Math.exp(-0.5 * x * x) / Math.sqrt(2 * Math.PI);
+}
 
-  let windowStart = Number(src.windowStart);
-  if (!Number.isFinite(windowStart)) windowStart = base.windowStart;
-  windowStart = Math.max(0, Math.min(12, windowStart));
+function normalCdf(x) {
+  const t = 1 / (1 + 0.2316419 * Math.abs(x));
+  const d = 0.3989422804014327 * Math.exp(-0.5 * x * x);
+  const p = d * t * (0.31938153 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+  return x >= 0 ? 1 - p : p;
+}
 
-  let windowEnd = Number(src.windowEnd);
-  if (!Number.isFinite(windowEnd)) windowEnd = base.windowEnd;
-  windowEnd = Math.max(windowStart + 2, Math.min(24, windowEnd));
-
-  const rawMeals = Array.isArray(src.meals) && src.meals.length === 3 ? src.meals : base.meals;
-  const meals = base.meals.map((def, i) => {
-    const m = rawMeals[i] && typeof rawMeals[i] === "object" ? rawMeals[i] : {};
-    let weight = Number(m.weight);
-    if (!Number.isFinite(weight) || weight < 0) weight = def.weight;
-    let mu = Number(m.mu);
-    if (!Number.isFinite(mu)) mu = def.mu;
-    mu = Math.max(0, Math.min(24, mu));
-    let sigma = Number(m.sigma);
-    if (!Number.isFinite(sigma) || sigma <= 0) sigma = def.sigma;
-    sigma = Math.max(0.25, Math.min(4, sigma));
-    return { name: def.name, weight, mu, sigma };
-  });
-
-  const wSum = meals.reduce((acc, m) => acc + m.weight, 0);
-  if (wSum > 0) {
-    meals.forEach(m => { m.weight = m.weight / wSum; });
-  } else {
-    base.meals.forEach((def, i) => { meals[i].weight = def.weight; });
-  }
-
+function normalizePriorConfig(raw) {
+  const base = raw && typeof raw === "object" ? raw : DEFAULT_PRIOR_CONFIG;
+  const windowStart = Math.max(0, Math.min(12, Number(base.windowStart ?? 7)));
+  const windowEnd = Math.max(windowStart + 1, Math.min(24, Number(base.windowEnd ?? 20)));
+  const meals = (Array.isArray(base.meals) && base.meals.length === 3 ? base.meals : DEFAULT_PRIOR_CONFIG.meals)
+    .map((m, idx) => ({
+      name: m.name || DEFAULT_PRIOR_CONFIG.meals[idx].name,
+      weight: Math.max(0, Number(m.weight ?? DEFAULT_PRIOR_CONFIG.meals[idx].weight)),
+      mu: Math.max(0, Math.min(24, Number(m.mu ?? DEFAULT_PRIOR_CONFIG.meals[idx].mu))),
+      sigma: Math.max(0.25, Math.min(4, Number(m.sigma ?? DEFAULT_PRIOR_CONFIG.meals[idx].sigma)))
+    }));
   return { windowStart, windowEnd, meals };
 }
 
-function getActivePriorConfig() {
-  const cfg = (typeof settings !== "undefined" && settings && settings.priorConfig)
-    ? settings.priorConfig
-    : DEFAULT_PRIOR_CONFIG;
-  return sanitizePriorConfig(cfg);
+/**
+ * Computes truncated Gaussian CDF F_k(t) and PDF f_k(t) for each meal inside [a, b],
+ * plus normalized active-window weights w_k summing to 1.
+ */
+function evaluatePriorComponents(t, priorConfig) {
+  const cfg = normalizePriorConfig(priorConfig);
+  const a = cfg.windowStart;
+  const b = cfg.windowEnd;
+
+  const rawMass = cfg.meals.map(m => {
+    const zA = (a - m.mu) / m.sigma;
+    const zB = (b - m.mu) / m.sigma;
+    const mass = Math.max(1e-9, normalCdf(zB) - normalCdf(zA));
+    return m.weight * mass;
+  });
+
+  const totalMass = rawMass.reduce((s, v) => s + v, 0) || 1;
+  const components = cfg.meals.map((m, idx) => {
+    const zA = (a - m.mu) / m.sigma;
+    const zB = (b - m.mu) / m.sigma;
+    const mass = Math.max(1e-9, normalCdf(zB) - normalCdf(zA));
+    const wNorm = rawMass[idx] / totalMass;
+
+    let cdf = 0;
+    let pdf = 0;
+    if (t >= b) {
+      cdf = 1;
+    } else if (t > a) {
+      const zT = (t - m.mu) / m.sigma;
+      cdf = Math.max(0, Math.min(1, (normalCdf(zT) - normalCdf(zA)) / mass));
+      pdf = (normalPdf(zT) / m.sigma) / mass;
+    }
+
+    return { name: m.name, weight: wNorm, cdf, pdf };
+  });
+
+  const priorCdf = components.reduce((s, c) => s + c.weight * c.cdf, 0);
+  const priorPdf = components.reduce((s, c) => s + c.weight * c.pdf, 0);
+
+  // Compound-meal timing/discreteness variance fraction (for unit goal G = 1):
+  // sum_k p_k(t) * (1 - p_k(t)) * w_k^2
+  const priorVarFrac = components.reduce((s, c) => {
+    return s + c.cdf * (1 - c.cdf) * c.weight * c.weight;
+  }, 0);
+
+  return { priorCdf, priorPdf, priorVarFrac, components, config: cfg };
 }
 
-function rawGaussianMixture(t, cfg) {
-  if (t < cfg.windowStart || t > cfg.windowEnd) return 0;
-  let val = 0;
-  for (const m of cfg.meals) {
-    const z = (t - m.mu) / m.sigma;
-    val += (m.weight / (m.sigma * Math.sqrt(2 * Math.PI))) * Math.exp(-0.5 * z * z);
+/**
+ * Computes empirical cumulative mean fraction E_emp(t) and variance fraction Var_emp(t)
+ * from the rolling 30-day `hourlyHistory` (24-element hourly calorie bins).
+ */
+function evaluateEmpiricalAt(t, priorConfig, hourlyHistory) {
+  const cfg = normalizePriorConfig(priorConfig);
+  const history = Array.isArray(hourlyHistory) ? hourlyHistory : [];
+  const validDays = history
+    .filter(d => d && Array.isArray(d.bins) && d.bins.length === 24)
+    .slice(-30);
+
+  const n = validDays.length;
+  if (n === 0) {
+    return { n: 0, alpha: 0, empCdf: 0, empVarFrac: 0 };
   }
-  return val;
+
+  // Normalized cumulative fraction for each day at hour t (linear interpolation across hourly bin)
+  const fracs = validDays.map(day => {
+    const dayTotal = day.bins.reduce((s, v) => s + Math.max(0, Number(v) || 0), 0);
+    if (dayTotal <= 0) return 0;
+
+    if (t <= cfg.windowStart) return 0;
+    if (t >= cfg.windowEnd) return 1;
+
+    const hrFloor = Math.floor(t);
+    const partial = t - hrFloor;
+    let cum = 0;
+    for (let h = 0; h < 24; h++) {
+      const val = Math.max(0, Number(day.bins[h]) || 0);
+      if (h < hrFloor) cum += val;
+      else if (h === hrFloor) cum += val * partial;
+    }
+    return Math.max(0, Math.min(1, cum / dayTotal));
+  });
+
+  const empCdf = fracs.reduce((s, v) => s + v, 0) / n;
+  const empVarFrac = n > 1
+    ? fracs.reduce((s, v) => s + (v - empCdf) ** 2, 0) / (n - 1)
+    : 0;
+
+  const alpha = Math.min(0.60, n / (n + 10));
+  return { n, alpha, empCdf, empVarFrac };
 }
 
-// Compute fine-resolution normalized density on [0, 24] so cumulative area == 1.0
-function getTruncatedPriorBins(cfg, stepsPerHour = 1) {
-  const c = cfg || getActivePriorConfig();
-  const n = Math.round(24 * stepsPerHour);
-  const dt = 1 / stepsPerHour;
-  const bins = new Array(n).fill(0);
-  let total = 0;
+/**
+ * Main pace expectation + compound-meal variance evaluator at fractional hour `t`.
+ * Returns:
+ *   expectedDeficit, expectedMaint, sigmaDeficit, bandLow, bandHigh,
+ *   blendCdf, priorCdf, empCdf, alpha, nDays
+ */
+function getPaceExpectation(t, settings, hourlyHistory) {
+  const deficitGoal = Number(settings?.deficitCeiling ?? 1500);
+  const maintGoal = Number(settings?.maintCeiling ?? 2300);
+  const prior = evaluatePriorComponents(t, settings?.priorConfig);
+  const emp = evaluateEmpiricalAt(t, prior.config, hourlyHistory);
 
-  for (let i = 0; i < n; i++) {
-    const tMid = (i + 0.5) * dt;
-    const density = rawGaussianMixture(tMid, c) * dt;
-    bins[i] = density;
-    total += density;
-  }
+  const blendCdf = (1 - emp.alpha) * prior.priorCdf + emp.alpha * emp.empCdf;
+  const expectedDeficit = blendCdf * deficitGoal;
+  const expectedMaint = blendCdf * maintGoal;
 
-  if (total > 0) {
-    for (let i = 0; i < n; i++) bins[i] /= total;
-  } else {
-    // Fallback if window somehow misses all probability mass
-    for (let i = 0; i < n; i++) bins[i] = 1 / n;
-  }
-  return bins;
+  // Blend prior compound-meal variance with empirical cumulative variance
+  // Add a small baseline floor (5% of goal) so the band remains usable at day end
+  const blendVarFrac = (1 - emp.alpha) * prior.priorVarFrac + emp.alpha * emp.empVarFrac;
+  const sigmaDeficit = Math.max(
+    deficitGoal * 0.05,
+    deficitGoal * Math.sqrt(Math.max(0, blendVarFrac))
+  );
+
+  const bandLow = Math.max(0, expectedDeficit - sigmaDeficit);
+  const bandHigh = Math.min(expectedMaint, expectedDeficit + sigmaDeficit);
+
+  return {
+    expectedDeficit,
+    expectedMaint,
+    sigmaDeficit,
+    bandLow,
+    bandHigh,
+    blendCdf,
+    priorCdf: prior.priorCdf,
+    empCdf: emp.empCdf,
+    alpha: emp.alpha,
+    nDays: emp.n,
+    config: prior.config
+  };
 }
 
-function getExpectedFraction(hourFloat, cfg) {
-  const c = cfg || getActivePriorConfig();
-  const stepsPerHour = 4; // 15-minute resolution for smooth intraday pacing
-  const bins = getTruncatedPriorBins(c, stepsPerHour);
-  const h = Math.max(0, Math.min(24, hourFloat));
-  const scaled = h * stepsPerHour;
-  const whole = Math.floor(scaled);
-  const frac = scaled - whole;
-
-  let sum = 0;
-  for (let i = 0; i < whole && i < bins.length; i++) sum += bins[i];
-  if (whole < bins.length) sum += frac * bins[whole];
-  return Math.min(1, sum);
+/**
+ * Classify calorie total at fractional hour `t` into one of 4 pace zones:
+ *   "blue" (Behind), "green" (On Pace), "amber" (Maintenance), "red" (Over)
+ */
+function classifyPaceZone(calories, pace) {
+  if (calories < pace.bandLow) return "blue";
+  if (calories <= pace.bandHigh) return "green";
+  if (calories <= pace.expectedMaint) return "amber";
+  return "red";
 }
 
-// --- 30-day rolling empirical blending ---
-function getPriorHourlyBins(cfg) {
-  const c = cfg || getActivePriorConfig();
-  return getTruncatedPriorBins(c, 1);
-}
+/**
+ * Largest-remainder (Hamilton) rounding so zone percentages sum to exactly 100.
+ */
+function roundLargestRemainder(values, total = 100) {
+  const sum = values.reduce((a, b) => a + b, 0);
+  if (sum <= 0) return values.map(() => 0);
 
-function smoothCircular3(arr) {
-  const n = arr.length;
-  const out = new Array(n).fill(0);
-  for (let i = 0; i < n; i++) {
-    out[i] = 0.25 * arr[(i - 1 + n) % n] + 0.5 * arr[i] + 0.25 * arr[(i + 1) % n];
+  const quotas = values.map(v => (v / sum) * total);
+  const floors = quotas.map(q => Math.floor(q));
+  const rems = quotas.map((q, i) => ({ i, r: q - floors[i] }));
+  let leftover = total - floors.reduce((a, b) => a + b, 0);
+
+  rems.sort((a, b) => b.r - a.r);
+  const out = floors.slice();
+  for (let k = 0; k < leftover; k++) {
+    out[rems[k].i] += 1;
   }
   return out;
 }
 
-function getBlendedModel(history = hourlyHistory, cfg = null) {
-  const priorCfg = cfg || getActivePriorConfig();
-  const priorBins = getPriorHourlyBins(priorCfg);
-  const validDays = (Array.isArray(history) ? history : []).filter(d => {
-    if (!d || !Array.isArray(d.bins) || d.bins.length !== 24) return false;
-    return d.bins.reduce((a, b) => a + (Number(b) || 0), 0) > 0;
-  }).slice(-30);
+/**
+ * Integrates time spent in each pace zone across the active eating window
+ * at 15-minute resolution using the compound-meal variance band.
+ */
+function computeDayPaceZones(entries, settings, hourlyHistory) {
+  const cfg = normalizePriorConfig(settings?.priorConfig);
+  const counts = { blue: 0, green: 0, amber: 0, red: 0 };
 
-  const nDays = validDays.length;
-  if (nDays === 0) {
-    return {
-      bins: priorBins,
-      priorBins,
-      empiricalBins: null,
-      alpha: 0,
-      nDays: 0,
-      priorConfig: priorCfg,
-    };
-  }
+  const sorted = (Array.isArray(entries) ? entries : [])
+    .map(e => {
+      const dt = new Date(e.timestamp);
+      return { kcal: Number(e.calories) || 0, hr: dt.getHours() + dt.getMinutes() / 60 };
+    })
+    .sort((a, b) => a.hr - b.hr);
 
-  const avgNorm = new Array(24).fill(0);
-  validDays.forEach(d => {
-    const total = d.bins.reduce((a, b) => a + (Number(b) || 0), 0);
-    for (let h = 0; h < 24; h++) {
-      avgNorm[h] += ((Number(d.bins[h]) || 0) / total) / nDays;
+  let idx = 0;
+  let cumKcal = 0;
+
+  for (let t = cfg.windowStart; t <= cfg.windowEnd; t += 0.25) {
+    while (idx < sorted.length && sorted[idx].hr <= t) {
+      cumKcal += sorted[idx].kcal;
+      idx++;
     }
-  });
-
-  const smoothedEmp = smoothCircular3(avgNorm);
-  const empSum = smoothedEmp.reduce((a, b) => a + b, 0) || 1;
-  const empBins = smoothedEmp.map(v => v / empSum);
-
-  // Shrinkage weight capped at 60% empirical / 40% prior
-  const alpha = Math.min(0.60, nDays / (nDays + 10));
-  const blended = priorBins.map((p, h) => (1 - alpha) * p + alpha * empBins[h]);
-  const bSum = blended.reduce((a, b) => a + b, 0) || 1;
-
-  return {
-    bins: blended.map(v => v / bSum),
-    priorBins,
-    empiricalBins: empBins,
-    alpha,
-    nDays,
-    priorConfig: priorCfg,
-  };
-}
-
-function getBlendedExpectedFraction(hourFloat, history = hourlyHistory) {
-  const { bins } = getBlendedModel(history);
-  const h = Math.max(0, Math.min(24, hourFloat));
-  const whole = Math.floor(h);
-  const frac = h - whole;
-  let sum = 0;
-  for (let i = 0; i < whole && i < 24; i++) sum += bins[i];
-  if (whole < 24) sum += frac * bins[whole];
-  return Math.min(1, sum);
-}
-
-function renderIntakeModelChart() {
-  const svg = document.getElementById("intakeModelSvg");
-  const summaryEl = document.getElementById("modelBlendSummary");
-  if (!svg || !summaryEl) return;
-
-  const model = getBlendedModel(hourlyHistory);
-  const empPct = Math.round(model.alpha * 100);
-  summaryEl.textContent = model.nDays === 0
-    ? "3-Gaussian prior (0/30 days)"
-    : `${empPct}% empirical · ${100 - empPct}% 3-Gaussian (${model.nDays}/30d)`;
-
-  const W = 360, H = 120;
-  const padL = 10, padR = 10, padT = 10, padB = 22;
-  const plotW = W - padL - padR;
-  const plotH = H - padT - padB;
-
-  // Sample the smooth continuous prior every 15 minutes (96 pts) for crisp bell curves
-  const fineSteps = 4;
-  const finePrior = getTruncatedPriorBins(model.priorConfig, fineSteps).map(v => v * fineSteps); // per-hour density
-  const maxVal = Math.max(...model.bins, ...finePrior, 0.08) * 1.12;
-
-  const xAt = (h) => padL + (h / 24) * plotW;
-  const yAt = (v) => padT + plotH - (v / maxVal) * plotH;
-
-  const buildPath = (arr) => arr.map((v, i) => `${xAt(i + 0.5).toFixed(1)},${yAt(v).toFixed(1)}`).join(" ");
-  const priorPts = [];
-  for (let i = 0; i < finePrior.length; i++) {
-    const h = (i + 0.5) / fineSteps;
-    priorPts.push(`${xAt(h).toFixed(1)},${yAt(finePrior[i]).toFixed(1)}`);
+    const pace = getPaceExpectation(t, settings, hourlyHistory);
+    const zone = classifyPaceZone(cumKcal, pace);
+    counts[zone]++;
   }
-  // Sharp cutoff endpoints at windowStart and windowEnd
-  const ws = model.priorConfig.windowStart;
-  const we = model.priorConfig.windowEnd;
-  const priorPolyline = [
-    `${xAt(0).toFixed(1)},${yAt(0).toFixed(1)}`,
-    `${xAt(ws).toFixed(1)},${yAt(0).toFixed(1)}`,
-    ...priorPts.filter((_, i) => {
-      const h = (i + 0.5) / fineSteps;
-      return h > ws && h < we;
-    }),
-    `${xAt(we).toFixed(1)},${yAt(0).toFixed(1)}`,
-    `${xAt(24).toFixed(1)},${yAt(0).toFixed(1)}`,
-  ].join(" ");
 
-  const blendedPts = buildPath(model.bins);
+  const totalTicks = counts.blue + counts.green + counts.amber + counts.red;
+  if (totalTicks === 0) return null;
 
-  // Shaded area under blended curve
-  const areaD = `M ${xAt(0.5).toFixed(1)},${yAt(0).toFixed(1)} ` +
-    model.bins.map((v, i) => `L ${xAt(i + 0.5).toFixed(1)},${yAt(v).toFixed(1)}`).join(" ") +
-    ` L ${xAt(23.5).toFixed(1)},${yAt(0).toFixed(1)} Z`;
-
-  const now = new Date();
-  const nowH = now.getHours() + now.getMinutes() / 60;
-  const nowX = xAt(nowH).toFixed(1);
-
-  const ticks = [0, 6, 12, 18, 24].map(h => {
-    const label = h === 0 || h === 24 ? "12a" : h === 6 ? "6a" : h === 12 ? "12p" : "6p";
-    const anchor = h === 0 ? "start" : h === 24 ? "end" : "middle";
-    return `<text x="${xAt(h).toFixed(1)}" y="${H - 5}" text-anchor="${anchor}" font-size="9" fill="#64748B" font-family="Inter, sans-serif">${label}</text>`;
-  }).join("");
-
-  svg.innerHTML = `
-    <line x1="${padL}" y1="${yAt(0).toFixed(1)}" x2="${W - padR}" y2="${yAt(0).toFixed(1)}" stroke="#CBD5E1" stroke-width="1"/>
-    <path d="${areaD}" fill="rgba(14, 165, 233, 0.14)"/>
-    <polyline points="${priorPolyline}" fill="none" stroke="#94A3B8" stroke-width="1.75" stroke-dasharray="4,3"/>
-    <polyline points="${blendedPts}" fill="none" stroke="#0EA5E9" stroke-width="2.25" stroke-linejoin="round"/>
-    <line x1="${nowX}" y1="${padT}" x2="${nowX}" y2="${yAt(0).toFixed(1)}" stroke="#0F172A" stroke-width="1.5" stroke-dasharray="2,2"/>
-    ${ticks}
-  `;
+  const [blue, green, amber, red] = roundLargestRemainder(
+    [counts.blue, counts.green, counts.amber, counts.red],
+    100
+  );
+  return { blue, green, amber, red };
 }
