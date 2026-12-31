@@ -1,5 +1,8 @@
 // --- Photo Handling & Gemini AI Meal Estimator ---
 
+let attachedImageBase64 = null;
+let attachedImageMime = null;
+
 function handlePhotoSelected(event) {
   const file = event.target.files[0];
   if (!file) return;
@@ -48,7 +51,7 @@ function clearAttachedPhoto() {
 }
 
 async function estimateWithGemini() {
-  const apiKey = (localStorage.getItem(geminiKeyStorageKey) || "").trim();
+  const apiKey = (localStorage.getItem(GEMINI_KEY_STORAGE) || "").trim();
   if (!apiKey) {
     document.getElementById("settingsDrawer").classList.add("open");
     document.getElementById("geminiApiKeyInput").focus();
@@ -56,7 +59,10 @@ async function estimateWithGemini() {
     return;
   }
 
+  const entryNoteInput = document.getElementById("entryNote");
+  const calorieInput = document.getElementById("calorieInput");
   const mealText = entryNoteInput.value.trim();
+
   if (!mealText && !attachedImageBase64) {
     entryNoteInput.focus();
     showToast("Describe a meal or attach a photo first");
@@ -138,7 +144,7 @@ async function estimateWithGemini() {
           if (!mealText && parsed.short_label) {
             entryNoteInput.value = parsed.short_label;
           }
-          triggerHaptic();
+          if (navigator.vibrate) navigator.vibrate(25);
           showToast(`Estimated ~${parsed.calories} kcal (${model})`);
           return;
         }
