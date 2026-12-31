@@ -22,7 +22,7 @@ function normalCdf(x) {
   return x >= 0 ? 1 - p : p;
 }
 
-function normalizePriorConfig(raw) {
+function sanitizePriorConfig(raw) {
   const base = raw && typeof raw === "object" ? raw : DEFAULT_PRIOR_CONFIG;
   const windowStart = Math.max(0, Math.min(12, Number(base.windowStart ?? 7)));
   const windowEnd = Math.max(windowStart + 1, Math.min(24, Number(base.windowEnd ?? 20)));
@@ -36,12 +36,16 @@ function normalizePriorConfig(raw) {
   return { windowStart, windowEnd, meals };
 }
 
+function normalizePriorConfig(raw) {
+  return sanitizePriorConfig(raw);
+}
+
 /**
  * Computes truncated Gaussian CDF F_k(t) and PDF f_k(t) for each meal inside [a, b],
  * plus normalized active-window weights w_k summing to 1.
  */
 function evaluatePriorComponents(t, priorConfig) {
-  const cfg = normalizePriorConfig(priorConfig);
+  const cfg = sanitizePriorConfig(priorConfig);
   const a = cfg.windowStart;
   const b = cfg.windowEnd;
 
@@ -89,7 +93,7 @@ function evaluatePriorComponents(t, priorConfig) {
  * from the rolling 30-day `hourlyHistory` (24-element hourly calorie bins).
  */
 function evaluateEmpiricalAt(t, priorConfig, hourlyHistory) {
-  const cfg = normalizePriorConfig(priorConfig);
+  const cfg = sanitizePriorConfig(priorConfig);
   const history = Array.isArray(hourlyHistory) ? hourlyHistory : [];
   const validDays = history
     .filter(d => d && Array.isArray(d.bins) && d.bins.length === 24)
@@ -100,7 +104,6 @@ function evaluateEmpiricalAt(t, priorConfig, hourlyHistory) {
     return { n: 0, alpha: 0, empCdf: 0, empVarFrac: 0 };
   }
 
-  // Normalized cumulative fraction for each day at hour t (linear interpolation across hourly bin)
   const fracs = validDays.map(day => {
     const dayTotal = day.bins.reduce((s, v) => s + Math.max(0, Number(v) || 0), 0);
     if (dayTotal <= 0) return 0;
@@ -130,22 +133,19 @@ function evaluateEmpiricalAt(t, priorConfig, hourlyHistory) {
 
 /**
  * Main pace expectation + compound-meal variance evaluator at fractional hour `t`.
- * Returns:
- *   expectedDeficit, expectedMaint, sigmaDeficit, bandLow, bandHigh,
- *   blendCdf, priorCdf, empCdf, alpha, nDays
  */
-function getPaceExpectation(t, settings, hourlyHistory) {
-  const deficitGoal = Number(settings?.deficitCeiling ?? 1500);
-  const maintGoal = Number(settings?.maintCeiling ?? 2300);
-  const prior = evaluatePriorComponents(t, settings?.priorConfig);
-  const emp = evaluateEmpiricalAt(t, prior.config, hourlyHistory);
+function getPaceExpectation(t, settingsObj, historyArr) {
+  const deficitGoal = Number(settingsObj?.deficitCeiling ?? 1500);
+  const maintGoal = Number(settingsObj?.maintCeiling ?? 2300);
+  const prior = evaluatePriorComponents(t, settingsObj?.priorConfig);
+  const emp = evaluateEmpiricalAt(t, prior.config, historyArr);
 
   const blendCdf = (1 - emp.alpha) * prior.priorCdf + emp.alpha * emp.empCdf;
   const expectedDeficit = blendCdf * deficitGoal;
   const expectedMaint = blendCdf * maintGoal;
 
   // Blend prior compound-meal variance with empirical cumulative variance
-  // Add a small baseline floor (5% of goal) so the band remains usable at day end
+  // Small 5% floor keeps the band usable at the end of the day
   const blendVarFrac = (1 - emp.alpha) * prior.priorVarFrac + emp.alpha * emp.empVarFrac;
   const sigmaDeficit = Math.max(
     deficitGoal * 0.05,
@@ -163,10 +163,35 @@ function getPaceExpectation(t, settings, hourlyHistory) {
     bandHigh,
     blendCdf,
     priorCdf: prior.priorCdf,
+    priorPdf: prior.priorPdf,
     empCdf: emp.empCdf,
     alpha: emp.alpha,
     nDays: emp.n,
     config: prior.config
+  };
+}
+
+/**
+ * Backward-compatible wrapper returning blended fraction + variance band.
+ */
+function getBlendedExpectedFraction(t, priorConfig, historyArr, deficitCeiling = 1500, maintCeiling = 2300) {
+  const pace = getPaceExpectation(
+    t,
+    { deficitCeiling, maintCeiling, priorConfig },
+    historyArr
+  );
+  return {
+    fraction: pace.blendCdf,
+    priorFraction: pace.priorCdf,
+    empFraction: pace.empCdf,
+    alpha: pace.alpha,
+    nDays: pace.nDays,
+    sigmaDeficit: pace.sigmaDeficit,
+    bandLow: pace.bandLow,
+    bandHigh: pace.bandHigh,
+    expectedDeficit: pace.expectedDeficit,
+    expectedMaint: pace.expectedMaint,
+    config: pace.config
   };
 }
 
@@ -191,7 +216,7 @@ function roundLargestRemainder(values, total = 100) {
   const quotas = values.map(v => (v / sum) * total);
   const floors = quotas.map(q => Math.floor(q));
   const rems = quotas.map((q, i) => ({ i, r: q - floors[i] }));
-  let leftover = total - floors.reduce((a, b) => a + b, 0);
+  const leftover = total - floors.reduce((a, b) => a + b, 0);
 
   rems.sort((a, b) => b.r - a.r);
   const out = floors.slice();
@@ -205,8 +230,8 @@ function roundLargestRemainder(values, total = 100) {
  * Integrates time spent in each pace zone across the active eating window
  * at 15-minute resolution using the compound-meal variance band.
  */
-function computeDayPaceZones(entries, settings, hourlyHistory) {
-  const cfg = normalizePriorConfig(settings?.priorConfig);
+function computeDayPaceZones(entries, settingsObj, historyArr) {
+  const cfg = sanitizePriorConfig(settingsObj?.priorConfig);
   const counts = { blue: 0, green: 0, amber: 0, red: 0 };
 
   const sorted = (Array.isArray(entries) ? entries : [])
@@ -224,7 +249,7 @@ function computeDayPaceZones(entries, settings, hourlyHistory) {
       cumKcal += sorted[idx].kcal;
       idx++;
     }
-    const pace = getPaceExpectation(t, settings, hourlyHistory);
+    const pace = getPaceExpectation(t, settingsObj, historyArr);
     const zone = classifyPaceZone(cumKcal, pace);
     counts[zone]++;
   }
@@ -237,4 +262,82 @@ function computeDayPaceZones(entries, settings, hourlyHistory) {
     100
   );
   return { blue, green, amber, red };
+}
+
+/**
+ * Renders the collapsible SVG intake rate model chart (prior dashed vs blended solid + "Now" line).
+ */
+function renderIntakeModelChart(settingsObj, historyArr) {
+  const svg = document.getElementById("intakeModelSvg");
+  const summary = document.getElementById("modelBlendSummary");
+  if (!svg) return;
+
+  const cfg = sanitizePriorConfig(settingsObj?.priorConfig);
+  const a = cfg.windowStart;
+  const b = cfg.windowEnd;
+  const now = new Date();
+  const nowHr = now.getHours() + now.getMinutes() / 60;
+
+  const steps = 48;
+  const priorPts = [];
+  const blendPts = [];
+  let maxRate = 0.01;
+  let alpha = 0;
+  let nDays = 0;
+
+  const dt = (b - a) / steps;
+  for (let i = 0; i <= steps; i++) {
+    const t = a + i * dt;
+    const p = evaluatePriorComponents(t, cfg);
+    const tPrev = Math.max(a, t - 0.15);
+    const tNext = Math.min(b, t + 0.15);
+    const span = Math.max(0.05, tNext - tPrev);
+    const e1 = getPaceExpectation(tPrev, settingsObj, historyArr);
+    const e2 = getPaceExpectation(tNext, settingsObj, historyArr);
+    const blendRate = Math.max(0, (e2.blendCdf - e1.blendCdf) / span);
+
+    alpha = e2.alpha;
+    nDays = e2.nDays;
+
+    priorPts.push({ t, r: p.priorPdf });
+    blendPts.push({ t, r: blendRate });
+    if (p.priorPdf > maxRate) maxRate = p.priorPdf;
+    if (blendRate > maxRate) maxRate = blendRate;
+  }
+
+  if (summary) {
+    const pct = Math.round(alpha * 100);
+    summary.textContent = nDays > 0
+      ? `${100 - pct}% 3-Gaussian prior · ${pct}% empirical (${Math.min(nDays, 30)}/30 days)`
+      : `3-Gaussian prior (0/30 days)`;
+  }
+
+  const W = 360, H = 120;
+  const padL = 10, padR = 10, padT = 10, padB = 22;
+  const chartW = W - padL - padR;
+  const chartH = H - padT - padB;
+
+  const xOf = (t) => padL + ((t - a) / (b - a)) * chartW;
+  const yOf = (r) => padT + chartH - (r / (maxRate * 1.12)) * chartH;
+
+  const priorPath = priorPts.map((pt, i) => `${i === 0 ? "M" : "L"}${xOf(pt.t).toFixed(1)},${yOf(pt.r).toFixed(1)}`).join(" ");
+  const blendPath = blendPts.map((pt, i) => `${i === 0 ? "M" : "L"}${xOf(pt.t).toFixed(1)},${yOf(pt.r).toFixed(1)}`).join(" ");
+
+  const ticks = [];
+  for (let h = Math.ceil(a); h <= Math.floor(b); h += 2) {
+    const label = h === 0 ? "12a" : h < 12 ? `${h}a` : h === 12 ? "12p" : h === 24 ? "12a" : `${h - 12}p`;
+    ticks.push(`<text x="${xOf(h).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="9" fill="#64748B" font-family="Inter, sans-serif">${label}</text>`);
+  }
+
+  const nowLine = nowHr >= a && nowHr <= b
+    ? `<line x1="${xOf(nowHr).toFixed(1)}" y1="${padT}" x2="${xOf(nowHr).toFixed(1)}" y2="${padT + chartH}" stroke="#0F172A" stroke-width="1.5" stroke-dasharray="3,3" />`
+    : "";
+
+  svg.innerHTML = `
+    <line x1="${padL}" y1="${padT + chartH}" x2="${W - padR}" y2="${padT + chartH}" stroke="#CBD5E1" stroke-width="1" />
+    <path d="${priorPath}" fill="none" stroke="#94A3B8" stroke-width="2" stroke-dasharray="4,3" />
+    <path d="${blendPath}" fill="none" stroke="#0EA5E9" stroke-width="2.5" stroke-linecap="round" />
+    ${nowLine}
+    ${ticks.join("")}
+  `;
 }

@@ -1,601 +1,393 @@
-const STORAGE_KEY = "dailyCalorieData";
-const LAST_RESET_DATE_KEY = "lastResetDate";
-const HISTORY_KEY = "dailyCalorieTotalsHistory";
+// --- Pocket Calorie Log Main Application ---
+
+const TODAY_STORAGE_KEY = "dailyCalorieData";
+const LAST_RESET_KEY = "lastResetDate";
+const HISTORY_STORAGE_KEY = "dailyCalorieTotalsHistory";
 const HOURLY_HISTORY_KEY = "dailyHourlyHistory";
 const PACE_ZONE_HISTORY_KEY = "dailyPaceZoneHistory";
-const SETTINGS_KEY = "calorieDeficitSettings";
-const GEMINI_KEY_STORAGE = "geminiApiKey";
-const FIREBASE_CONFIG_KEY = "firebaseSyncConfig";
-const MAX_CLOUD_DAYS = 3650; // Keep up to 10 years of daily totals in Firebase
+const MAX_CLOUD_DAYS = 30;
 
-let currentCalories = 0;
-let calorieEntries = [];
-let dailyHistory = [];
-let hourlyHistory = [];
-let paceZoneHistory = [];
 let settings = {
   deficitCeiling: 1500,
   maintCeiling: 2300,
-  priorConfig: DEFAULT_PRIOR_CONFIG,
+  priorConfig: sanitizePriorConfig(DEFAULT_PRIOR_CONFIG)
 };
-let geminiApiKey = "";
-let firebaseConfig = { url: "", secret: "" };
-let selectedHistoryIndex = null;
-let lastSyncedAt = 0;
-let attachedPhoto = null;
-let toastTimer = null;
 
-function getTodayDateString() {
-  return new Date().toDateString();
-}
+let dailyData = { totalCalories: 0, entries: [] };
+let dailyHistory = [];
+let hourlyHistory = [];
+let paceZoneHistory = [];
+let selectedHistoryDate = null;
 
-function toISODate(dateObj) {
-  const y = dateObj.getFullYear();
-  const m = String(dateObj.getMonth() + 1).padStart(2, '0');
-  const d = String(dateObj.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
-function formatShortDate(isoStr) {
-  const parts = isoStr.split("-");
-  const d = new Date(parts[0], parts[1] - 1, parts[2]);
-  return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+function toISODate(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 function showToast(msg) {
-  const t = document.getElementById("toast");
-  t.textContent = msg;
-  t.classList.add("show");
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove("show"), 2600);
+  const el = document.getElementById("toast");
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(window.__toastTimer);
+  window.__toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
+}
+
+function buildHourlyBins(entries) {
+  const bins = new Array(24).fill(0);
+  (Array.isArray(entries) ? entries : []).forEach(e => {
+    const hr = new Date(e.timestamp).getHours();
+    if (hr >= 0 && hr < 24) bins[hr] += Number(e.calories) || 0;
+  });
+  return bins;
+}
+
+function archivePreviousDay(prevDateObj) {
+  const iso = toISODate(prevDateObj);
+  if ((dailyData.totalCalories || 0) > 0) {
+    dailyHistory = dailyHistory.filter(h => h.date !== iso);
+    dailyHistory.push({ date: iso, total: dailyData.totalCalories });
+    dailyHistory = dailyHistory.slice(-MAX_CLOUD_DAYS);
+    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(dailyHistory));
+
+    hourlyHistory = hourlyHistory.filter(h => h.date !== iso);
+    hourlyHistory.push({ date: iso, bins: buildHourlyBins(dailyData.entries) });
+    hourlyHistory = hourlyHistory.slice(-MAX_CLOUD_DAYS);
+    localStorage.setItem(HOURLY_HISTORY_KEY, JSON.stringify(hourlyHistory));
+
+    const priorHist = hourlyHistory.filter(h => h.date < iso);
+    const snap = computeDayPaceZones(dailyData.entries, settings, priorHist);
+    if (snap) {
+      paceZoneHistory = paceZoneHistory.filter(z => z.date !== iso);
+      paceZoneHistory.push({ date: iso, ...snap });
+      paceZoneHistory = paceZoneHistory.slice(-MAX_CLOUD_DAYS);
+      localStorage.setItem(PACE_ZONE_HISTORY_KEY, JSON.stringify(paceZoneHistory));
+    }
+  }
 }
 
 function loadData() {
-  const savedSettings = localStorage.getItem(SETTINGS_KEY);
-  if (savedSettings) {
-    try {
-      const parsed = JSON.parse(savedSettings);
+  try {
+    const savedSettings = JSON.parse(localStorage.getItem(SETTINGS_STORAGE_KEY) || "null");
+    if (savedSettings) {
       settings = {
-        deficitCeiling: parsed.deficitCeiling || 1500,
-        maintCeiling: parsed.maintCeiling || 2300,
-        priorConfig: sanitizePriorConfig(parsed.priorConfig),
+        deficitCeiling: Number(savedSettings.deficitCeiling) || 1500,
+        maintCeiling: Number(savedSettings.maintCeiling) || 2300,
+        priorConfig: sanitizePriorConfig(savedSettings.priorConfig)
       };
-    } catch (e) {}
-  }
-
-  geminiApiKey = localStorage.getItem(GEMINI_KEY_STORAGE) || "";
-  const savedFb = localStorage.getItem(FIREBASE_CONFIG_KEY);
-  if (savedFb) {
-    try { firebaseConfig = JSON.parse(savedFb); } catch (e) {}
-  }
-  updateSettingsUI();
-
-  const savedHistory = localStorage.getItem(HISTORY_KEY);
-  if (savedHistory) {
-    try { dailyHistory = JSON.parse(savedHistory); } catch (e) { dailyHistory = []; }
-  }
-
-  const savedHourlyHistory = localStorage.getItem(HOURLY_HISTORY_KEY);
-  if (savedHourlyHistory) {
-    try { hourlyHistory = JSON.parse(savedHourlyHistory); } catch (e) { hourlyHistory = []; }
-  }
-
-  const savedPaceZoneHistory = localStorage.getItem(PACE_ZONE_HISTORY_KEY);
-  if (savedPaceZoneHistory) {
-    try { paceZoneHistory = JSON.parse(savedPaceZoneHistory); } catch (e) { paceZoneHistory = []; }
-  }
-
-  const today = getTodayDateString();
-  const lastReset = localStorage.getItem(LAST_RESET_DATE_KEY);
-  const savedData = localStorage.getItem(STORAGE_KEY);
-
-  if (savedData) {
-    const parsed = JSON.parse(savedData);
-    currentCalories = parsed.totalCalories || 0;
-    calorieEntries = parsed.entries || [];
-  }
-
-  if (lastReset && lastReset !== today) {
-    if (currentCalories > 0) {
-      const prevDateObj = new Date(lastReset);
-      if (!isNaN(prevDateObj)) {
-        const iso = toISODate(prevDateObj);
-        if (!dailyHistory.some(item => item.date === iso)) {
-          dailyHistory.push({ date: iso, total: currentCalories });
-          dailyHistory.sort((a, b) => a.date.localeCompare(b.date));
-          dailyHistory = dailyHistory.slice(-MAX_CLOUD_DAYS);
-          localStorage.setItem(HISTORY_KEY, JSON.stringify(dailyHistory));
-        }
-        // Snapshot pace-zone distribution using the model active on that day
-        if (!paceZoneHistory.some(item => item.date === iso)) {
-          const snap = computeDayPaceZones(calorieEntries, settings, hourlyHistory);
-          if (snap) {
-            paceZoneHistory.push({ date: iso, ...snap });
-            paceZoneHistory.sort((a, b) => a.date.localeCompare(b.date));
-            paceZoneHistory = paceZoneHistory.slice(-MAX_CLOUD_DAYS);
-            localStorage.setItem(PACE_ZONE_HISTORY_KEY, JSON.stringify(paceZoneHistory));
-          }
-        }
-        const bins = new Array(24).fill(0);
-        calorieEntries.forEach(e => {
-          const hr = new Date(e.timestamp).getHours();
-          if (hr >= 0 && hr < 24) bins[hr] += (e.calories || 0);
-        });
-        const hIdx = hourlyHistory.findIndex(item => item.date === iso);
-        if (hIdx >= 0) hourlyHistory[hIdx] = { date: iso, bins };
-        else hourlyHistory.push({ date: iso, bins });
-        hourlyHistory.sort((a, b) => a.date.localeCompare(b.date));
-        hourlyHistory = hourlyHistory.slice(-30);
-        localStorage.setItem(HOURLY_HISTORY_KEY, JSON.stringify(hourlyHistory));
-      }
     }
-    currentCalories = 0;
-    calorieEntries = [];
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ totalCalories: 0, entries: [] }));
-    localStorage.setItem(LAST_RESET_DATE_KEY, today);
-  } else if (!lastReset) {
-    localStorage.setItem(LAST_RESET_DATE_KEY, today);
-  }
+  } catch {}
 
-  updateUI(false);
+  try {
+    dailyHistory = JSON.parse(localStorage.getItem(HISTORY_STORAGE_KEY) || "[]");
+    hourlyHistory = JSON.parse(localStorage.getItem(HOURLY_HISTORY_KEY) || "[]");
+    paceZoneHistory = JSON.parse(localStorage.getItem(PACE_ZONE_HISTORY_KEY) || "[]");
+    dailyData = JSON.parse(localStorage.getItem(TODAY_STORAGE_KEY) || '{"totalCalories":0,"entries":[]}');
+  } catch {}
 
-  if (getFirebaseEndpoint()) {
-    pullFromCloud(true);
+  const todayStr = new Date().toDateString();
+  const lastReset = localStorage.getItem(LAST_RESET_KEY);
+  if (lastReset && lastReset !== todayStr) {
+    archivePreviousDay(new Date(lastReset));
+    dailyData = { totalCalories: 0, entries: [] };
+    localStorage.setItem(TODAY_STORAGE_KEY, JSON.stringify(dailyData));
   }
+  localStorage.setItem(LAST_RESET_KEY, todayStr);
+
+  updateSettingsUI();
+  updateUI();
 }
 
-function saveData(shouldSync = true) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify({
-    totalCalories: currentCalories,
-    entries: calorieEntries,
-  }));
-  localStorage.setItem(LAST_RESET_DATE_KEY, getTodayDateString());
-  if (shouldSync) pushToCloud();
+function saveToday() {
+  localStorage.setItem(TODAY_STORAGE_KEY, JSON.stringify(dailyData));
+  localStorage.setItem(LAST_RESET_KEY, new Date().toDateString());
 }
 
-function addEntry(amount, note = "") {
-  if (isNaN(amount) || amount <= 0) return;
-  const cleanNote = note.trim();
-  calorieEntries.push({
-    calories: amount,
-    timestamp: new Date().toISOString(),
-    note: cleanNote,
+function addEntry(calories, note = "") {
+  const kcal = Math.round(Number(calories) || 0);
+  if (kcal <= 0) return;
+
+  dailyData.entries.unshift({
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    calories: kcal,
+    note: (note || "").trim(),
+    timestamp: new Date().toISOString()
   });
-  currentCalories += amount;
-  saveData(true);
-  updateUI(true);
-  showToast(`Logged +${amount} kcal${cleanNote ? ` (${cleanNote})` : ""}`);
+  dailyData.totalCalories = dailyData.entries.reduce((s, e) => s + (Number(e.calories) || 0), 0);
+
+  saveToday();
+  updateUI();
+  const hero = document.getElementById("calorieDisplay");
+  if (hero) {
+    hero.classList.remove("bump");
+    void hero.offsetWidth;
+    hero.classList.add("bump");
+  }
+  pushToCloud();
 }
 
 function quickLog(amount) {
   addEntry(amount, "Quick add");
+  showToast(`Added +${amount} kcal`);
 }
 
 function adjustInput(delta) {
   const input = document.getElementById("calorieInput");
-  let val = parseInt(input.value, 10) || 0;
-  val = Math.max(1, val + delta);
+  if (!input) return;
+  const val = Math.max(1, (parseInt(input.value, 10) || 0) + delta);
   input.value = val;
 }
 
 function logFromInput() {
-  const input = document.getElementById("calorieInput");
-  const noteInput = document.getElementById("entryNote");
-  const amount = parseInt(input.value, 10);
-  if (isNaN(amount) || amount <= 0) {
+  const calEl = document.getElementById("calorieInput");
+  const noteEl = document.getElementById("entryNote");
+  const kcal = parseInt(calEl?.value, 10);
+  if (!kcal || kcal <= 0) {
     showToast("Enter a valid calorie amount");
     return;
   }
-  addEntry(amount, noteInput.value);
-  noteInput.value = "";
-  clearAttachedPhoto();
-  input.value = 100;
+  addEntry(kcal, noteEl?.value || "");
+  if (noteEl) noteEl.value = "";
+  if (typeof clearAttachedPhoto === "function") clearAttachedPhoto();
+  showToast(`Logged ${kcal.toLocaleString()} kcal`);
 }
 
 function undoLastEntry() {
-  if (calorieEntries.length === 0) {
+  if (dailyData.entries.length === 0) {
     showToast("Nothing to undo");
     return;
   }
-  const removed = calorieEntries.pop();
-  currentCalories = Math.max(0, currentCalories - removed.calories);
-  saveData(true);
-  updateUI(true);
+  const removed = dailyData.entries.shift();
+  dailyData.totalCalories = dailyData.entries.reduce((s, e) => s + (Number(e.calories) || 0), 0);
+  saveToday();
+  updateUI();
+  pushToCloud();
   showToast(`Removed ${removed.calories} kcal`);
 }
 
-function deleteEntry(indexFromTop) {
-  const actualIndex = calorieEntries.length - 1 - indexFromTop;
-  const removed = calorieEntries.splice(actualIndex, 1)[0];
-  currentCalories = Math.max(0, currentCalories - removed.calories);
-  saveData(true);
-  updateUI(true);
-  showToast(`Deleted ${removed.calories} kcal entry`);
+function deleteEntry(id) {
+  dailyData.entries = dailyData.entries.filter(e => e.id !== id);
+  dailyData.totalCalories = dailyData.entries.reduce((s, e) => s + (Number(e.calories) || 0), 0);
+  saveToday();
+  updateUI();
+  pushToCloud();
 }
 
 function resetCalories() {
-  if (currentCalories === 0 && calorieEntries.length === 0) return;
-  if (confirm("Reset today's calorie log to 0? (Past days stay saved)")) {
-    currentCalories = 0;
-    calorieEntries = [];
-    saveData(true);
-    updateUI(false);
-    showToast("Today's log reset");
-  }
+  if (dailyData.entries.length === 0 && dailyData.totalCalories === 0) return;
+  if (!confirm("Reset today's calorie log to 0?")) return;
+  dailyData = { totalCalories: 0, entries: [] };
+  saveToday();
+  updateUI();
+  pushToCloud();
+  showToast("Today reset to 0");
 }
 
-function updateUI(animate = false) {
-  renderHeroAndPace(animate);
-  renderIntakeModelChart();
-  renderHistoryVisual();
+function updateUI() {
+  renderHeroAndPace();
   renderEntries();
+  renderHistoryChart();
   renderPaceZoneChart();
+  renderIntakeModelChart(settings, hourlyHistory);
 }
 
-function renderHeroAndPace(animate) {
-  const heroEl = document.getElementById("calorieDisplay");
-  const badgeEl = document.getElementById("statusBadge");
-  heroEl.textContent = currentCalories.toLocaleString();
+function renderHeroAndPace() {
+  const display = document.getElementById("calorieDisplay");
+  const badge = document.getElementById("statusBadge");
+  const paceLabel = document.getElementById("paceStatusLabel");
+  const paceFill = document.getElementById("paceBarFill");
+  const paceBand = document.getElementById("paceBand");
+  const expLine = document.getElementById("paceExpectedLine");
+  const maintLine = document.getElementById("paceMaintLine");
+  const expText = document.getElementById("paceExpectedText");
+  const maxText = document.getElementById("paceScaleMaxText");
 
-  if (animate) {
-    heroEl.classList.remove("bump");
-    void heroEl.offsetWidth;
-    heroEl.classList.add("bump");
-    setTimeout(() => heroEl.classList.remove("bump"), 180);
-  }
+  const total = Number(dailyData.totalCalories) || 0;
+  const defGoal = Number(settings.deficitCeiling) || 1500;
+  const maintGoal = Number(settings.maintCeiling) || 2300;
+  const scaleMax = Math.max(maintGoal, total * 1.05, 500);
+
+  if (display) display.textContent = total.toLocaleString();
 
   const now = new Date();
-  const hourFloat = now.getHours() + now.getMinutes() / 60;
-  const frac = getBlendedExpectedFraction(hourFloat);
+  const nowHr = now.getHours() + now.getMinutes() / 60;
+  const pace = getBlendedExpectedFraction(nowHr, settings.priorConfig, hourlyHistory, defGoal, maintGoal);
+  const zone = classifyPaceZone(total, pace);
 
-  const expectedDeficit = settings.deficitCeiling * frac;
-  const expectedMaint = settings.maintCeiling * frac;
-  const bandLow = expectedDeficit * 0.90;
-  const bandHigh = expectedDeficit * 1.10;
+  const colorMap = {
+    blue: "var(--accent)",
+    green: "var(--deficit)",
+    amber: "var(--maint)",
+    red: "var(--surplus)"
+  };
+  const labelMap = {
+    blue: "Behind Pace",
+    green: "On Pace",
+    amber: "Maintenance Pace",
+    red: "Over Pace"
+  };
 
-  let paceStatus;
-  if (currentCalories > expectedMaint) {
-    paceStatus = 'over-maint';
-  } else if (currentCalories > bandHigh) {
-    paceStatus = 'maint-zone';
-  } else if (currentCalories >= bandLow) {
-    paceStatus = 'on-pace';
-  } else {
-    paceStatus = 'behind';
+  if (display) display.style.color = total > maintGoal ? "var(--surplus-dark)" : "var(--text)";
+
+  if (badge) {
+    badge.className = "status-badge";
+    if (total <= defGoal) {
+      badge.classList.add(zone === "blue" ? "status-behind" : "status-deficit");
+      badge.textContent = `${(defGoal - total).toLocaleString()} left today`;
+    } else if (total <= maintGoal) {
+      badge.classList.add("status-maint");
+      badge.textContent = `${(total - defGoal).toLocaleString()} over goal · ${(maintGoal - total).toLocaleString()} to maint`;
+    } else {
+      badge.classList.add("status-surplus");
+      badge.textContent = `${(total - maintGoal).toLocaleString()} over maintenance`;
+    }
   }
 
-  const scaleMax = Math.max(settings.maintCeiling, currentCalories, 2000);
-  const pct = (val) => Math.min(100, Math.max(0, (val / scaleMax) * 100));
-
-  const bandEl = document.getElementById("paceBand");
-  bandEl.style.left = `${pct(bandLow)}%`;
-  bandEl.style.width = `${Math.max(0, pct(bandHigh) - pct(bandLow))}%`;
-
-  document.getElementById("paceExpectedLine").style.left = `${pct(expectedDeficit)}%`;
-  document.getElementById("paceMaintLine").style.left = `${pct(expectedMaint)}%`;
-
-  const fillEl = document.getElementById("paceBarFill");
-  fillEl.style.width = `${pct(currentCalories)}%`;
-
-  const paceStatusEl = document.getElementById("paceStatusLabel");
-  const timeStr = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  const deficitDiff = settings.deficitCeiling - currentCalories;
-  const remainingText = deficitDiff >= 0
-    ? `${deficitDiff.toLocaleString()} left today`
-    : `${Math.abs(deficitDiff).toLocaleString()} over goal`;
-
-  if (paceStatus === 'over-maint') {
-    const over = Math.round(currentCalories - expectedMaint);
-    heroEl.style.color = "var(--surplus-dark)";
-    badgeEl.className = "status-badge status-surplus";
-    badgeEl.textContent = remainingText;
-    fillEl.style.backgroundColor = "var(--surplus)";
-    paceStatusEl.style.color = "var(--surplus-dark)";
-    paceStatusEl.textContent = `+${over.toLocaleString()} above maint (${timeStr})`;
-  } else if (paceStatus === 'maint-zone') {
-    heroEl.style.color = "var(--maint-dark)";
-    badgeEl.className = "status-badge status-maint";
-    badgeEl.textContent = remainingText;
-    fillEl.style.backgroundColor = "var(--maint)";
-    paceStatusEl.style.color = "var(--maint-dark)";
-    paceStatusEl.textContent = `Deficit–Maint zone (${timeStr})`;
-  } else if (paceStatus === 'on-pace') {
-    heroEl.style.color = "var(--deficit-dark)";
-    badgeEl.className = "status-badge status-deficit";
-    badgeEl.textContent = remainingText;
-    fillEl.style.backgroundColor = "var(--deficit)";
-    paceStatusEl.style.color = "var(--deficit-dark)";
-    paceStatusEl.textContent = `On deficit pace (${timeStr})`;
-  } else {
-    const belowBand = Math.round(bandLow - currentCalories);
-    heroEl.style.color = "var(--accent-dark)";
-    badgeEl.className = "status-badge status-behind";
-    badgeEl.textContent = remainingText;
-    fillEl.style.backgroundColor = "var(--accent)";
-    paceStatusEl.style.color = "var(--accent-dark)";
-    paceStatusEl.textContent = `${belowBand.toLocaleString()} below pace (${timeStr})`;
+  if (paceLabel) paceLabel.textContent = `${labelMap[zone]} (±${Math.round(pace.sigmaDeficit)} kcal band)`;
+  if (paceFill) {
+    paceFill.style.width = `${Math.min(100, (total / scaleMax) * 100)}%`;
+    paceFill.style.backgroundColor = colorMap[zone];
   }
-
-  document.getElementById("paceExpectedText").textContent =
-    `Def: ${Math.round(expectedDeficit).toLocaleString()} · Maint: ${Math.round(expectedMaint).toLocaleString()}`;
-  document.getElementById("paceScaleMaxText").textContent = `${scaleMax.toLocaleString()} kcal`;
-}
-
-function classifyDay(total) {
-  if (total <= settings.deficitCeiling) {
-    return { label: "Deficit", color: "var(--deficit)", bg: "var(--deficit-bg)", text: "var(--deficit-dark)" };
+  if (paceBand) {
+    const leftPct = Math.max(0, Math.min(100, (pace.bandLow / scaleMax) * 100));
+    const rightPct = Math.max(leftPct, Math.min(100, (pace.bandHigh / scaleMax) * 100));
+    paceBand.style.left = `${leftPct}%`;
+    paceBand.style.width = `${Math.max(1, rightPct - leftPct)}%`;
   }
-  if (total <= settings.maintCeiling) {
-    return { label: "Maintenance", color: "var(--maint)", bg: "var(--maint-bg)", text: "var(--maint-dark)" };
-  }
-  return { label: "Surplus", color: "var(--surplus)", bg: "var(--surplus-bg)", text: "var(--surplus-dark)" };
-}
-
-function renderHistoryVisual() {
-  const container = document.getElementById("historyVisualContainer");
-  const summaryBanner = document.getElementById("weeklySummaryBanner");
-  const streakLabel = document.getElementById("deficitStreakSummary");
-
-  const combined = [...dailyHistory];
-  const todayISO = toISODate(new Date());
-  const existingTodayIdx = combined.findIndex(d => d.date === todayISO);
-  if (currentCalories > 0) {
-    if (existingTodayIdx >= 0) combined[existingTodayIdx].total = currentCalories;
-    else combined.push({ date: todayISO, total: currentCalories, isToday: true });
-  }
-  combined.sort((a, b) => a.date.localeCompare(b.date));
-
-  if (combined.length === 0) {
-    streakLabel.textContent = "0 days logged";
-    summaryBanner.style.background = "var(--surface-subtle)";
-    summaryBanner.style.color = "var(--text-muted)";
-    summaryBanner.innerHTML = `<span>Log today's meals to start your streak</span>`;
-    container.innerHTML = `<div class="empty-state">Each day's total saves automatically at midnight.</div>`;
-    return;
-  }
-
-  const recentCompleted = combined.filter(d => d.date !== todayISO && !d.isToday).slice(-7);
-  if (recentCompleted.length > 0) {
-    const bankDelta = recentCompleted.reduce((acc, d) => acc + (settings.deficitCeiling - d.total), 0);
-    const isUnder = bankDelta >= 0;
-    summaryBanner.style.background = isUnder ? "var(--deficit-bg)" : "var(--maint-bg)";
-    summaryBanner.style.color = isUnder ? "var(--deficit-dark)" : "var(--maint-dark)";
-    summaryBanner.innerHTML = `
-      <span>${recentCompleted.length}-Day Deficit Bank</span>
-      <span>${Math.abs(bankDelta).toLocaleString()} kcal ${isUnder ? "under" : "over"} target ceiling</span>
-    `;
-  } else {
-    summaryBanner.style.background = "var(--surface-subtle)";
-    summaryBanner.style.color = "var(--text-muted)";
-    summaryBanner.innerHTML = `<span>Today is your first tracked day</span><span>Goal ≤ ${settings.deficitCeiling.toLocaleString()} kcal</span>`;
-  }
-
-  const deficitDays = combined.filter(d => d.total <= settings.deficitCeiling).length;
-  streakLabel.textContent = `${deficitDays} of ${combined.length} days in deficit`;
-
-  const displayDays = combined.slice(-365);
-  const maxVal = Math.max(settings.maintCeiling * 1.15, ...displayDays.map(d => d.total), 100);
-  const ceilingLineBottom = Math.min(92, (settings.deficitCeiling / maxVal) * 100);
-
-  let barsHtml = `
-    <div class="history-chart-wrap" id="historyChartScroll">
-      <div class="ceiling-ref-line" style="bottom: calc(26px + (100% - 48px) * ${ceilingLineBottom / 100});">
-        <span class="ceiling-ref-tag">≤ ${settings.deficitCeiling.toLocaleString()}</span>
-      </div>
-  `;
-
-  displayDays.forEach((day, idx) => {
-    const cls = classifyDay(day.total);
-    const heightPct = Math.max(4, (day.total / maxVal) * 100);
-    const isToday = day.date === todayISO || day.isToday;
-    const shortLabel = isToday ? "Today" : formatShortDate(day.date);
-    const showTick = displayDays.length <= 10 || idx === 0 || idx === displayDays.length - 1 || idx % Math.ceil(displayDays.length / 5) === 0;
-    const activeCls = selectedHistoryIndex === idx ? "active" : "";
-
-    barsHtml += `
-      <div class="history-bar-col ${activeCls}" onclick="inspectHistoryDay(${idx}, '${day.date}', ${day.total}, ${isToday})" title="${shortLabel}: ${day.total.toLocaleString()} kcal (${cls.label})">
-        <div class="history-bar ${isToday ? "is-today" : ""}" style="height: ${heightPct}%; background: ${cls.color};"></div>
-        ${showTick ? `<span class="history-date-tick">${shortLabel}</span>` : ""}
-      </div>
-    `;
-  });
-
-  barsHtml += `</div>`;
-
-  const inspectDay = selectedHistoryIndex !== null && displayDays[selectedHistoryIndex]
-    ? displayDays[selectedHistoryIndex]
-    : displayDays[displayDays.length - 1];
-  const iCls = classifyDay(inspectDay.total);
-  const iLabel = inspectDay.date === todayISO || inspectDay.isToday ? "Today (in progress)" : formatShortDate(inspectDay.date);
-  const diff = settings.deficitCeiling - inspectDay.total;
-  const diffText = diff >= 0 ? `${diff.toLocaleString()} under goal` : `${Math.abs(diff).toLocaleString()} above goal`;
-
-  barsHtml += `
-    <div class="history-inspector" id="historyInspector">
-      <span>${iLabel}</span>
-      <span style="color: ${iCls.text};">${inspectDay.total.toLocaleString()} kcal · ${iCls.label} (${diffText})</span>
-    </div>
-  `;
-
-  barsHtml += `<div class="history-pills">`;
-  [...displayDays].reverse().forEach(day => {
-    const cls = classifyDay(day.total);
-    const isToday = day.date === todayISO || day.isToday;
-    barsHtml += `
-      <div class="history-row-item" style="background: ${cls.bg}; color: ${cls.text};">
-        <span>${isToday ? "Today" : formatShortDate(day.date)}</span>
-        <span>${day.total.toLocaleString()} kcal · ${cls.label}</span>
-      </div>
-    `;
-  });
-  barsHtml += `</div>`;
-
-  container.innerHTML = barsHtml;
-
-  const scroller = document.getElementById("historyChartScroll");
-  if (scroller) scroller.scrollLeft = scroller.scrollWidth;
-}
-
-function inspectHistoryDay(idx, dateStr, total, isToday) {
-  selectedHistoryIndex = idx;
-  renderHistoryVisual();
+  if (expLine) expLine.style.left = `${Math.min(100, (pace.expectedDeficit / scaleMax) * 100)}%`;
+  if (maintLine) maintLine.style.left = `${Math.min(100, (pace.expectedMaint / scaleMax) * 100)}%`;
+  if (expText) expText.textContent = `Def: ${Math.round(pace.expectedDeficit).toLocaleString()} · Maint: ${Math.round(pace.expectedMaint).toLocaleString()}`;
+  if (maxText) maxText.textContent = `${Math.round(scaleMax).toLocaleString()} kcal`;
 }
 
 function renderEntries() {
   const container = document.getElementById("calorieEntries");
-  const countLabel = document.getElementById("entryCountLabel");
-  countLabel.textContent = `${calorieEntries.length} ${calorieEntries.length === 1 ? "entry" : "entries"}`;
+  const countEl = document.getElementById("entryCountLabel");
+  if (!container) return;
 
-  if (calorieEntries.length === 0) {
-    container.innerHTML = `<div class="empty-state">No entries logged yet today.</div>`;
+  const entries = dailyData.entries || [];
+  if (countEl) countEl.textContent = `${entries.length} ${entries.length === 1 ? "entry" : "entries"}`;
+
+  if (entries.length === 0) {
+    container.innerHTML = `<div class="empty-state">No calories logged today yet.</div>`;
     return;
   }
 
-  container.innerHTML = calorieEntries.slice().reverse().map((entry, idx) => {
-    const time = new Date(entry.timestamp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-    const noteText = entry.note ? `${entry.note} · ` : "";
+  container.innerHTML = entries.map(e => {
+    const timeStr = new Date(e.timestamp).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const note = e.note ? e.note : "Logged calories";
     return `
       <div class="entry-item">
         <div class="entry-left">
-          <span class="entry-kcal">+${entry.calories.toLocaleString()} kcal</span>
-          <span class="entry-meta">${noteText}${time}</span>
+          <span class="entry-kcal">${Number(e.calories).toLocaleString()} kcal</span>
+          <span class="entry-meta">${note} · ${timeStr}</span>
         </div>
-        <button class="delete-entry-btn" onclick="deleteEntry(${idx})" title="Delete entry">×</button>
+        <button class="delete-entry-btn" onclick="deleteEntry('${e.id}')" title="Delete entry">×</button>
       </div>
     `;
   }).join("");
 }
 
-function formatHourShort(h) {
-  const whole = Math.floor(h);
-  const mins = Math.round((h - whole) * 60);
-  const ampm = whole >= 12 && whole < 24 ? "PM" : "AM";
-  const h12 = whole % 12 === 0 ? 12 : whole % 12;
-  return mins === 0 ? `${h12} ${ampm}` : `${h12}:${String(mins).padStart(2, "0")} ${ampm}`;
+function renderHistoryChart() {
+  const container = document.getElementById("historyVisualContainer");
+  const streakEl = document.getElementById("deficitStreakSummary");
+  const banner = document.getElementById("weeklySummaryBanner");
+  if (!container) return;
+
+  const todayIso = toISODate(new Date());
+  const combined = [...dailyHistory.filter(h => h.date !== todayIso), { date: todayIso, total: dailyData.totalCalories, isToday: true }]
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .slice(-14);
+
+  const pastCompleted = combined.filter(d => !d.isToday);
+  const inDeficit = pastCompleted.filter(d => d.total <= settings.deficitCeiling).length;
+  if (streakEl) streakEl.textContent = `${inDeficit} of ${pastCompleted.length} in deficit`;
+
+  const last7 = pastCompleted.slice(-7);
+  if (banner) {
+    if (last7.length === 0) {
+      banner.innerHTML = `<span>7-Day Deficit Bank</span><span>Log days to build bank</span>`;
+      banner.style.background = "var(--surface-subtle)";
+    } else {
+      const bank = last7.reduce((s, d) => s + (settings.deficitCeiling - d.total), 0);
+      const positive = bank >= 0;
+      banner.style.background = positive ? "var(--deficit-bg)" : "var(--surplus-bg)";
+      banner.style.color = positive ? "var(--deficit-dark)" : "var(--surplus-dark)";
+      banner.innerHTML = `<span>7-Day Deficit Bank</span><span>${positive ? "+" : ""}${Math.round(bank).toLocaleString()} kcal</span>`;
+    }
+  }
+
+  const maxVal = Math.max(settings.maintCeiling * 1.15, ...combined.map(d => d.total), 500);
+  const ceilPct = Math.min(95, (settings.deficitCeiling / maxVal) * 100);
+
+  const barsHtml = combined.map(d => {
+    const hPct = Math.max(3, (d.total / maxVal) * 100);
+    const color = d.total <= settings.deficitCeiling ? "var(--deficit)"
+      : d.total <= settings.maintCeiling ? "var(--maint)" : "var(--surplus)";
+    const label = d.isToday ? "Today" : d.date.slice(5);
+    const active = selectedHistoryDate === d.date ? "active" : "";
+    return `
+      <div class="history-bar-col ${active}" onclick="selectHistoryDay('${d.date}')">
+        <div class="history-bar ${d.isToday ? "is-today" : ""}" style="height:${hPct}%; background:${color};"></div>
+        <span class="history-date-tick">${label}</span>
+      </div>
+    `;
+  }).join("");
+
+  const inspected = combined.find(d => d.date === selectedHistoryDate) || combined[combined.length - 1];
+  const inspText = inspected
+    ? `<span>${inspected.isToday ? "Today" : inspected.date}</span><span>${Math.round(inspected.total).toLocaleString()} kcal</span>`
+    : "";
+
+  container.innerHTML = `
+    <div class="history-chart-wrap">
+      <div class="ceiling-ref-line" style="bottom:${ceilPct}%;">
+        <span class="ceiling-ref-tag">Goal ${settings.deficitCeiling.toLocaleString()}</span>
+      </div>
+      ${barsHtml}
+    </div>
+    <div class="history-inspector">${inspText}</div>
+  `;
 }
 
-function computeDayPaceZones(entries, activeSettings, historyForModel, upToHour = null) {
-  const priorCfg = sanitizePriorConfig(activeSettings && activeSettings.priorConfig);
-  const ws = priorCfg.windowStart;
-  const we = priorCfg.windowEnd;
-  const endHour = upToHour === null ? we : Math.min(we, upToHour);
-
-  if (endHour <= ws) return null;
-
-  const sorted = (Array.isArray(entries) ? entries : [])
-    .map(e => {
-      const d = new Date(e.timestamp);
-      return {
-        hour: d.getHours() + d.getMinutes() / 60,
-        kcal: Number(e.calories) || 0,
-      };
-    })
-    .filter(e => Number.isFinite(e.hour) && e.kcal > 0)
-    .sort((a, b) => a.hour - b.hour);
-
-  const step = 0.25; // 15-minute resolution
-  const counts = { blue: 0, green: 0, amber: 0, red: 0 };
-  let totalTicks = 0;
-
-  for (let t = ws + step / 2; t <= endHour; t += step) {
-    let cumCal = 0;
-    for (const e of sorted) {
-      if (e.hour <= t) cumCal += e.kcal;
-      else break;
-    }
-
-    const frac = getBlendedExpectedFraction(t, historyForModel);
-    const expectedDeficit = activeSettings.deficitCeiling * frac;
-    const expectedMaint = activeSettings.maintCeiling * frac;
-    const bandLow = expectedDeficit * 0.90;
-    const bandHigh = expectedDeficit * 1.10;
-
-    if (cumCal > expectedMaint) counts.red++;
-    else if (cumCal > bandHigh) counts.amber++;
-    else if (cumCal >= bandLow) counts.green++;
-    else counts.blue++;
-
-    totalTicks++;
-  }
-
-  if (totalTicks === 0) return null;
-
-  // Convert to integer percentages summing to 100
-  const raw = {
-    blue: (counts.blue / totalTicks) * 100,
-    green: (counts.green / totalTicks) * 100,
-    amber: (counts.amber / totalTicks) * 100,
-    red: (counts.red / totalTicks) * 100,
-  };
-  const out = {
-    blue: Math.floor(raw.blue),
-    green: Math.floor(raw.green),
-    amber: Math.floor(raw.amber),
-    red: Math.floor(raw.red),
-  };
-  let remainder = 100 - (out.blue + out.green + out.amber + out.red);
-  const order = ["blue", "green", "amber", "red"].sort(
-    (a, b) => (raw[b] - out[b]) - (raw[a] - out[a])
-  );
-  for (let i = 0; i < remainder; i++) {
-    out[order[i % 4]]++;
-  }
-  return out;
+function selectHistoryDay(dateIso) {
+  selectedHistoryDate = dateIso;
+  renderHistoryChart();
 }
 
 function renderPaceZoneChart() {
   const container = document.getElementById("paceZoneChart");
-  const labelEl = document.getElementById("paceZoneWindowLabel");
+  const winLabel = document.getElementById("paceZoneWindowLabel");
   if (!container) return;
 
-  const priorCfg = sanitizePriorConfig(settings.priorConfig);
-  if (labelEl) {
-    labelEl.textContent = `${formatHourShort(priorCfg.windowStart)} – ${formatHourShort(priorCfg.windowEnd)}`;
-  }
+  const cfg = sanitizePriorConfig(settings.priorConfig);
+  const fmtHr = (h) => {
+    const hr = Math.floor(h);
+    const m = Math.round((h - hr) * 60);
+    const suffix = hr >= 12 && hr < 24 ? "PM" : "AM";
+    const h12 = hr % 12 === 0 ? 12 : hr % 12;
+    return `${h12}:${String(m).padStart(2, "0")} ${suffix}`;
+  };
+  if (winLabel) winLabel.textContent = `${fmtHr(cfg.windowStart)} – ${fmtHr(cfg.windowEnd)}`;
 
-  const rows = [];
-  const todayISO = toISODate(new Date());
-  const now = new Date();
-  const nowHour = now.getHours() + now.getMinutes() / 60;
+  const todayIso = toISODate(new Date());
+  const todaySnap = computeDayPaceZones(dailyData.entries, settings, hourlyHistory);
+  const rows = [...paceZoneHistory.filter(r => r.date !== todayIso)];
+  if (todaySnap) rows.push({ date: todayIso, ...todaySnap, isToday: true });
 
-  // Live row for Today (if currently inside or past windowStart)
-  if (calorieEntries.length > 0 && nowHour > priorCfg.windowStart) {
-    const todaySnap = computeDayPaceZones(calorieEntries, settings, hourlyHistory, nowHour);
-    if (todaySnap) {
-      rows.push({ date: todayISO, label: "Today", isToday: true, ...todaySnap });
-    }
-  }
-
-  // Completed historical snapshots, newest first
-  const past = [...paceZoneHistory]
-    .filter(d => d && d.date && d.date !== todayISO)
-    .sort((a, b) => b.date.localeCompare(a.date));
-
-  past.forEach(d => {
-    rows.push({
-      date: d.date,
-      label: formatShortDate(d.date),
-      isToday: false,
-      blue: d.blue || 0,
-      green: d.green || 0,
-      amber: d.amber || 0,
-      red: d.red || 0,
-    });
-  });
+  rows.sort((a, b) => b.date.localeCompare(a.date));
 
   if (rows.length === 0) {
-    container.innerHTML = `<div class="empty-state">Daily pace-zone breakdowns appear here as you log during your active eating window.</div>`;
+    container.innerHTML = `<div class="empty-state">No pace zone history yet.</div>`;
     return;
   }
 
   container.innerHTML = rows.map(r => {
     const seg = (cls, pct) => pct > 0
-      ? `<div class="zone-seg ${cls}" style="width: ${pct}%;">${pct >= 14 ? `${pct}%` : ""}</div>`
+      ? `<div class="zone-seg ${cls}" style="width:${pct}%;">${pct >= 12 ? `${pct}%` : ""}</div>`
       : "";
-    const tip = `${r.label}: Behind ${r.blue}% · On Pace ${r.green}% · Maint ${r.amber}% · Over ${r.red}%`;
     return `
-      <div class="zone-row" title="${tip}">
-        <span class="zone-row-date ${r.isToday ? "is-today" : ""}">${r.label}</span>
+      <div class="zone-row">
+        <span class="zone-row-date ${r.isToday ? "is-today" : ""}">${r.isToday ? "Today" : r.date.slice(5)}</span>
         <div class="zone-bar-track">
           ${seg("zone-seg-blue", r.blue)}
           ${seg("zone-seg-green", r.green)}
@@ -607,28 +399,13 @@ function renderPaceZoneChart() {
   }).join("");
 }
 
-document.getElementById("calorieInput").addEventListener("keydown", e => {
-  if (e.key === "Enter") logFromInput();
-});
-document.getElementById("entryNote").addEventListener("keydown", e => {
-  if (e.key === "Enter") {
-    if (geminiApiKey && document.getElementById("entryNote").value.trim()) {
-      estimateWithGemini();
-    } else {
-      logFromInput();
-    }
+window.addEventListener("DOMContentLoaded", () => {
+  loadData();
+  if (loadFirebaseConfig()) {
+    pullFromCloud();
   }
-});
-
-// Refresh pace bar live every minute so the marker glides across the day
-setInterval(() => {
-  renderHeroAndPace(false);
-  renderIntakeModelChart();
-}, 60000);
-
-window.addEventListener("load", loadData);
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && getFirebaseEndpoint()) {
-    pullFromCloud(true);
-  }
+  setInterval(() => {
+    renderHeroAndPace();
+    renderPaceZoneChart();
+  }, 60000);
 });

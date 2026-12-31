@@ -1,113 +1,110 @@
-function getFirebaseEndpoint() {
-  if (!firebaseConfig.url || !firebaseConfig.secret) return null;
-  const base = firebaseConfig.url.trim().replace(/\/+$/, "");
-  const cleanSecret = encodeURIComponent(firebaseConfig.secret.trim());
-  return `${base}/users/${cleanSecret}.json`;
+// --- Settings UI & Firebase Realtime Database Sync ---
+
+const SETTINGS_STORAGE_KEY = "calorieDeficitSettings";
+const FIREBASE_CONFIG_KEY = "firebaseSyncConfig";
+const GEMINI_KEY_STORAGE = "geminiApiKey";
+
+function loadFirebaseConfig() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(FIREBASE_CONFIG_KEY) || "null");
+    if (raw && raw.url && raw.secret) return raw;
+  } catch {}
+  return null;
 }
 
-function setSyncStatus(text, color = "var(--text-muted)") {
+function getFirebaseEndpoint() {
+  const cfg = loadFirebaseConfig();
+  if (!cfg) return null;
+  const base = cfg.url.trim().replace(/\/+$/, "");
+  const code = encodeURIComponent(cfg.secret.trim());
+  return `${base}/users/${code}.json`;
+}
+
+function setSyncStatus(text) {
   const el = document.getElementById("syncStatusLabel");
-  el.textContent = text;
-  el.style.color = color;
+  if (el) el.textContent = text;
 }
 
 function updateSettingsUI() {
-  const hasAI = !!geminiApiKey;
-  document.getElementById("settingsPillButton").textContent =
-    `Goal ≤ ${settings.deficitCeiling.toLocaleString()} · ${hasAI ? "AI Ready" : "Settings"}`;
-  document.getElementById("deficitCeilingInput").value = settings.deficitCeiling;
-  document.getElementById("maintCeilingInput").value = settings.maintCeiling;
-  document.getElementById("geminiApiKeyInput").value = geminiApiKey;
-  document.getElementById("firebaseUrlInput").value = firebaseConfig.url;
-  document.getElementById("firebaseSecretCodeInput").value = firebaseConfig.secret;
+  const defInput = document.getElementById("deficitCeilingInput");
+  const maintInput = document.getElementById("maintCeilingInput");
+  const gemInput = document.getElementById("geminiApiKeyInput");
+  const fbUrlInput = document.getElementById("firebaseUrlInput");
+  const fbCodeInput = document.getElementById("firebaseSecretCodeInput");
+  const pill = document.getElementById("settingsPillButton");
 
-  const priorCfg = sanitizePriorConfig(settings.priorConfig);
-  settings.priorConfig = priorCfg;
-  document.getElementById("priorWindowStartInput").value = priorCfg.windowStart;
-  document.getElementById("priorWindowEndInput").value = priorCfg.windowEnd;
-  priorCfg.meals.forEach((m, i) => {
-    const wEl = document.getElementById(`meal${i}WeightInput`);
-    const muEl = document.getElementById(`meal${i}MuInput`);
-    const sigEl = document.getElementById(`meal${i}SigmaInput`);
+  if (defInput) defInput.value = settings.deficitCeiling;
+  if (maintInput) maintInput.value = settings.maintCeiling;
+  if (gemInput) gemInput.value = localStorage.getItem(GEMINI_KEY_STORAGE) || "";
+
+  const fb = loadFirebaseConfig();
+  if (fbUrlInput) fbUrlInput.value = fb?.url || "";
+  if (fbCodeInput) fbCodeInput.value = fb?.secret || "";
+
+  const prior = sanitizePriorConfig(settings.priorConfig);
+  settings.priorConfig = prior;
+
+  const startEl = document.getElementById("priorWindowStartInput");
+  const endEl = document.getElementById("priorWindowEndInput");
+  if (startEl) startEl.value = prior.windowStart;
+  if (endEl) endEl.value = prior.windowEnd;
+
+  prior.meals.forEach((m, idx) => {
+    const wEl = document.getElementById(`meal${idx}WeightInput`);
+    const muEl = document.getElementById(`meal${idx}MuInput`);
+    const sEl = document.getElementById(`meal${idx}SigmaInput`);
     if (wEl) wEl.value = Math.round(m.weight * 100);
     if (muEl) muEl.value = m.mu;
-    if (sigEl) sigEl.value = m.sigma;
+    if (sEl) sEl.value = m.sigma;
   });
+
+  if (pill) {
+    pill.textContent = `Goal ≤ ${Number(settings.deficitCeiling).toLocaleString()} · Settings`;
+  }
 }
 
 function toggleSettingsDrawer() {
   const drawer = document.getElementById("settingsDrawer");
-  drawer.classList.toggle("open");
-  if (drawer.classList.contains("open")) {
-    updateSettingsUI();
-  }
+  if (drawer) drawer.classList.toggle("open");
 }
 
 function saveSettings() {
-  const def = parseInt(document.getElementById("deficitCeilingInput").value, 10);
-  const maint = parseInt(document.getElementById("maintCeilingInput").value, 10);
-  if (isNaN(def) || isNaN(maint) || def <= 0 || maint < def) {
-    showToast("Maintenance must be ≥ Deficit Goal");
-    return;
-  }
+  const defVal = Math.max(500, parseInt(document.getElementById("deficitCeilingInput")?.value, 10) || 1500);
+  const maintVal = Math.max(defVal, parseInt(document.getElementById("maintCeilingInput")?.value, 10) || 2300);
 
-  const ws = parseFloat(document.getElementById("priorWindowStartInput").value);
-  const we = parseFloat(document.getElementById("priorWindowEndInput").value);
-  if (isNaN(ws) || isNaN(we) || we - ws < 2) {
-    showToast("Window end must be at least 2 hrs after start");
-    return;
-  }
-
-  const rawMeals = [0, 1, 2].map(i => ({
-    name: DEFAULT_PRIOR_CONFIG.meals[i].name,
-    weight: parseFloat(document.getElementById(`meal${i}WeightInput`).value) / 100,
-    mu: parseFloat(document.getElementById(`meal${i}MuInput`).value),
-    sigma: parseFloat(document.getElementById(`meal${i}SigmaInput`).value),
+  const windowStart = parseFloat(document.getElementById("priorWindowStartInput")?.value ?? 7);
+  const windowEnd = parseFloat(document.getElementById("priorWindowEndInput")?.value ?? 20);
+  const meals = ["Breakfast", "Lunch", "Dinner"].map((name, idx) => ({
+    name,
+    weight: Math.max(0, parseFloat(document.getElementById(`meal${idx}WeightInput`)?.value ?? 33)) / 100,
+    mu: parseFloat(document.getElementById(`meal${idx}MuInput`)?.value ?? (idx === 0 ? 8 : idx === 1 ? 12.5 : 18)),
+    sigma: parseFloat(document.getElementById(`meal${idx}SigmaInput`)?.value ?? 1.0)
   }));
 
   settings = {
-    deficitCeiling: def,
-    maintCeiling: maint,
-    priorConfig: sanitizePriorConfig({
-      windowStart: ws,
-      windowEnd: we,
-      meals: rawMeals,
-    }),
+    deficitCeiling: defVal,
+    maintCeiling: maintVal,
+    priorConfig: sanitizePriorConfig({ windowStart, windowEnd, meals })
   };
-  localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
 
-  geminiApiKey = document.getElementById("geminiApiKeyInput").value.trim();
-  if (geminiApiKey) localStorage.setItem(GEMINI_KEY_STORAGE, geminiApiKey);
+  const gemKey = (document.getElementById("geminiApiKeyInput")?.value || "").trim();
+  if (gemKey) localStorage.setItem(GEMINI_KEY_STORAGE, gemKey);
   else localStorage.removeItem(GEMINI_KEY_STORAGE);
 
-  firebaseConfig = {
-    url: document.getElementById("firebaseUrlInput").value.trim(),
-    secret: document.getElementById("firebaseSecretCodeInput").value.trim(),
-  };
-  localStorage.setItem(FIREBASE_CONFIG_KEY, JSON.stringify(firebaseConfig));
-
-  document.getElementById("settingsDrawer").classList.remove("open");
-  updateSettingsUI();
-  updateUI(false);
-
-  if (getFirebaseEndpoint()) {
-    pushToCloud().then(() => showToast("Settings & model saved & synced ☁️"));
+  const fbUrl = (document.getElementById("firebaseUrlInput")?.value || "").trim();
+  const fbSecret = (document.getElementById("firebaseSecretCodeInput")?.value || "").trim();
+  if (fbUrl && fbSecret) {
+    localStorage.setItem(FIREBASE_CONFIG_KEY, JSON.stringify({ url: fbUrl, secret: fbSecret }));
   } else {
-    showToast("Settings & model saved locally");
+    localStorage.removeItem(FIREBASE_CONFIG_KEY);
   }
-}
 
-function getPayloadForCloud() {
-  return {
-    settings,
-    todayDate: getTodayDateString(),
-    totalCalories: currentCalories,
-    entries: calorieEntries,
-    history: dailyHistory.slice(-MAX_CLOUD_DAYS),
-    hourlyHistory: hourlyHistory.slice(-30),
-    paceZoneHistory: paceZoneHistory.slice(-MAX_CLOUD_DAYS),
-    updatedAt: Date.now(),
-  };
+  updateSettingsUI();
+  document.getElementById("settingsDrawer")?.classList.remove("open");
+  updateUI();
+  pushToCloud();
+  showToast("Settings saved");
 }
 
 async function pushToCloud() {
@@ -116,32 +113,42 @@ async function pushToCloud() {
     setSyncStatus("📴 Local storage only");
     return;
   }
-  setSyncStatus("🔄 Syncing...", "var(--accent-dark)");
+
+  setSyncStatus("↻ Syncing...");
+  const payload = {
+    settings,
+    todayDate: toISODate(new Date()),
+    today: dailyData,
+    history: dailyHistory,
+    hourlyHistory,
+    paceZoneHistory,
+    updatedAt: new Date().toISOString()
+  };
+
   try {
     const res = await fetch(endpoint, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(getPayloadForCloud()),
+      body: JSON.stringify(payload)
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    lastSyncedAt = Date.now();
-    const timeStr = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-    setSyncStatus(`☁️ Synced (${timeStr})`, "var(--deficit-dark)");
+    setSyncStatus("☁️ Synced");
   } catch (err) {
-    console.error("Firebase push error:", err);
-    setSyncStatus("⚠️ Sync failed — tap to retry", "var(--surplus-dark)");
+    console.error("Cloud push failed:", err);
+    setSyncStatus("⚠ Sync error (tap to retry)");
   }
 }
 
-async function pullFromCloud(silent = false) {
+async function pullFromCloud() {
   const endpoint = getFirebaseEndpoint();
   if (!endpoint) {
     setSyncStatus("📴 Local storage only");
     return;
   }
-  if (!silent) setSyncStatus("🔄 Checking cloud...", "var(--accent-dark)");
+
+  setSyncStatus("↻ Checking cloud...");
   try {
-    const res = await fetch(endpoint);
+    const res = await fetch(endpoint, { cache: "no-store" });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const cloud = await res.json();
     if (!cloud) {
@@ -149,113 +156,66 @@ async function pullFromCloud(silent = false) {
       return;
     }
 
-    const todayStr = getTodayDateString();
-    if (cloud.settings && cloud.settings.deficitCeiling) {
+    if (cloud.settings) {
       settings = {
-        deficitCeiling: cloud.settings.deficitCeiling,
-        maintCeiling: cloud.settings.maintCeiling || 2300,
-        priorConfig: sanitizePriorConfig(cloud.settings.priorConfig),
+        deficitCeiling: Number(cloud.settings.deficitCeiling) || settings.deficitCeiling,
+        maintCeiling: Number(cloud.settings.maintCeiling) || settings.maintCeiling,
+        priorConfig: sanitizePriorConfig(cloud.settings.priorConfig || settings.priorConfig)
       };
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
-      updateSettingsUI();
+      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
     }
 
+    // Merge history by date (cloud wins on matching date)
     if (Array.isArray(cloud.history)) {
-      const mergedMap = new Map();
-      dailyHistory.forEach(item => mergedMap.set(item.date, item.total));
-      cloud.history.forEach(item => {
-        if (item && item.date) mergedMap.set(item.date, item.total);
-      });
-      dailyHistory = Array.from(mergedMap.entries())
-        .map(([date, total]) => ({ date, total }))
+      const map = new Map();
+      dailyHistory.forEach(item => { if (item && item.date) map.set(item.date, item); });
+      cloud.history.forEach(item => { if (item && item.date) map.set(item.date, item); });
+      dailyHistory = Array.from(map.values())
         .sort((a, b) => a.date.localeCompare(b.date))
         .slice(-MAX_CLOUD_DAYS);
-      localStorage.setItem(HISTORY_KEY, JSON.stringify(dailyHistory));
+      localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(dailyHistory));
     }
 
     if (Array.isArray(cloud.hourlyHistory)) {
-      const hMap = new Map();
-      hourlyHistory.forEach(item => { if (item && item.date) hMap.set(item.date, item.bins); });
-      cloud.hourlyHistory.forEach(item => {
-        if (item && item.date && Array.isArray(item.bins) && item.bins.length === 24) {
-          hMap.set(item.date, item.bins);
-        }
-      });
-      hourlyHistory = Array.from(hMap.entries())
-        .map(([date, bins]) => ({ date, bins }))
+      const map = new Map();
+      hourlyHistory.forEach(item => { if (item && item.date) map.set(item.date, item); });
+      cloud.hourlyHistory.forEach(item => { if (item && item.date) map.set(item.date, item); });
+      hourlyHistory = Array.from(map.values())
         .sort((a, b) => a.date.localeCompare(b.date))
-        .slice(-30);
+        .slice(-MAX_CLOUD_DAYS);
       localStorage.setItem(HOURLY_HISTORY_KEY, JSON.stringify(hourlyHistory));
     }
 
     if (Array.isArray(cloud.paceZoneHistory)) {
-      const zMap = new Map();
-      paceZoneHistory.forEach(item => { if (item && item.date) zMap.set(item.date, item); });
-      cloud.paceZoneHistory.forEach(item => {
-        if (item && item.date && typeof item.blue === "number") {
-          zMap.set(item.date, item);
-        }
-      });
-      paceZoneHistory = Array.from(zMap.values())
+      const map = new Map();
+      paceZoneHistory.forEach(item => { if (item && item.date) map.set(item.date, item); });
+      cloud.paceZoneHistory.forEach(item => { if (item && item.date) map.set(item.date, item); });
+      paceZoneHistory = Array.from(map.values())
         .sort((a, b) => a.date.localeCompare(b.date))
         .slice(-MAX_CLOUD_DAYS);
       localStorage.setItem(PACE_ZONE_HISTORY_KEY, JSON.stringify(paceZoneHistory));
     }
 
-    if (cloud.todayDate === todayStr) {
-      currentCalories = cloud.totalCalories || 0;
-      calorieEntries = Array.isArray(cloud.entries) ? cloud.entries : [];
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({
-        totalCalories: currentCalories,
-        entries: calorieEntries,
-      }));
-      localStorage.setItem(LAST_RESET_DATE_KEY, todayStr);
-    } else if (cloud.todayDate && cloud.todayDate !== todayStr && cloud.totalCalories > 0) {
-      const cloudIso = toISODate(new Date(cloud.todayDate));
-      if (!dailyHistory.some(d => d.date === cloudIso)) {
-        dailyHistory.push({ date: cloudIso, total: cloud.totalCalories });
-        dailyHistory.sort((a, b) => a.date.localeCompare(b.date));
-        dailyHistory = dailyHistory.slice(-MAX_CLOUD_DAYS);
-        localStorage.setItem(HISTORY_KEY, JSON.stringify(dailyHistory));
-      }
-      if (Array.isArray(cloud.entries) && !hourlyHistory.some(d => d.date === cloudIso)) {
-        const bins = new Array(24).fill(0);
-        cloud.entries.forEach(e => {
-          const hr = new Date(e.timestamp).getHours();
-          if (hr >= 0 && hr < 24) bins[hr] += (e.calories || 0);
-        });
-        hourlyHistory.push({ date: cloudIso, bins });
-        hourlyHistory.sort((a, b) => a.date.localeCompare(b.date));
-        hourlyHistory = hourlyHistory.slice(-30);
-        localStorage.setItem(HOURLY_HISTORY_KEY, JSON.stringify(hourlyHistory));
-      }
-      if (Array.isArray(cloud.entries) && !paceZoneHistory.some(d => d.date === cloudIso)) {
-        const snap = computeDayPaceZones(cloud.entries, settings, hourlyHistory);
-        if (snap) {
-          paceZoneHistory.push({ date: cloudIso, ...snap });
-          paceZoneHistory.sort((a, b) => a.date.localeCompare(b.date));
-          paceZoneHistory = paceZoneHistory.slice(-MAX_CLOUD_DAYS);
-          localStorage.setItem(PACE_ZONE_HISTORY_KEY, JSON.stringify(paceZoneHistory));
-        }
-      }
+    const todayIso = toISODate(new Date());
+    if (cloud.todayDate === todayIso && cloud.today) {
+      dailyData = {
+        totalCalories: Number(cloud.today.totalCalories) || 0,
+        entries: Array.isArray(cloud.today.entries) ? cloud.today.entries : []
+      };
+      localStorage.setItem(TODAY_STORAGE_KEY, JSON.stringify(dailyData));
+      localStorage.setItem(LAST_RESET_KEY, new Date().toDateString());
     }
 
-    lastSyncedAt = cloud.updatedAt || Date.now();
-    const timeStr = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-    setSyncStatus(`☁️ Synced (${timeStr})`, "var(--deficit-dark)");
-    updateUI(false);
-    if (!silent) showToast("Synced with cloud");
+    updateSettingsUI();
+    updateUI();
+    setSyncStatus("☁️ Synced");
   } catch (err) {
-    console.error("Firebase pull error:", err);
-    setSyncStatus("⚠️ Sync offline — tap to retry", "var(--maint-dark)");
+    console.error("Cloud pull failed:", err);
+    setSyncStatus("⚠ Sync error (tap to retry)");
   }
 }
 
-function manualSyncNow() {
-  if (!getFirebaseEndpoint()) {
-    toggleSettingsDrawer();
-    showToast("Add your Firebase URL & passcode to sync");
-    return;
-  }
-  pullFromCloud(false);
+async function manualSyncNow() {
+  await pullFromCloud();
+  showToast("Cloud refreshed");
 }
