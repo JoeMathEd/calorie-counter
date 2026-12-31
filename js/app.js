@@ -2,6 +2,7 @@ const STORAGE_KEY = "dailyCalorieData";
 const LAST_RESET_DATE_KEY = "lastResetDate";
 const HISTORY_KEY = "dailyCalorieTotalsHistory";
 const HOURLY_HISTORY_KEY = "dailyHourlyHistory";
+const PACE_ZONE_HISTORY_KEY = "dailyPaceZoneHistory";
 const SETTINGS_KEY = "calorieDeficitSettings";
 const GEMINI_KEY_STORAGE = "geminiApiKey";
 const FIREBASE_CONFIG_KEY = "firebaseSyncConfig";
@@ -11,6 +12,7 @@ let currentCalories = 0;
 let calorieEntries = [];
 let dailyHistory = [];
 let hourlyHistory = [];
+let paceZoneHistory = [];
 let settings = {
   deficitCeiling: 1500,
   maintCeiling: 2300,
@@ -78,6 +80,11 @@ function loadData() {
     try { hourlyHistory = JSON.parse(savedHourlyHistory); } catch (e) { hourlyHistory = []; }
   }
 
+  const savedPaceZoneHistory = localStorage.getItem(PACE_ZONE_HISTORY_KEY);
+  if (savedPaceZoneHistory) {
+    try { paceZoneHistory = JSON.parse(savedPaceZoneHistory); } catch (e) { paceZoneHistory = []; }
+  }
+
   const today = getTodayDateString();
   const lastReset = localStorage.getItem(LAST_RESET_DATE_KEY);
   const savedData = localStorage.getItem(STORAGE_KEY);
@@ -98,6 +105,16 @@ function loadData() {
           dailyHistory.sort((a, b) => a.date.localeCompare(b.date));
           dailyHistory = dailyHistory.slice(-MAX_CLOUD_DAYS);
           localStorage.setItem(HISTORY_KEY, JSON.stringify(dailyHistory));
+        }
+        // Snapshot pace-zone distribution using the model active on that day
+        if (!paceZoneHistory.some(item => item.date === iso)) {
+          const snap = computeDayPaceZones(calorieEntries, settings, hourlyHistory);
+          if (snap) {
+            paceZoneHistory.push({ date: iso, ...snap });
+            paceZoneHistory.sort((a, b) => a.date.localeCompare(b.date));
+            paceZoneHistory = paceZoneHistory.slice(-MAX_CLOUD_DAYS);
+            localStorage.setItem(PACE_ZONE_HISTORY_KEY, JSON.stringify(paceZoneHistory));
+          }
         }
         const bins = new Array(24).fill(0);
         calorieEntries.forEach(e => {
@@ -212,7 +229,7 @@ function updateUI(animate = false) {
   renderIntakeModelChart();
   renderHistoryVisual();
   renderEntries();
-  renderHourlyChart();
+  renderPaceZoneChart();
 }
 
 function renderHeroAndPace(animate) {
@@ -449,25 +466,142 @@ function renderEntries() {
   }).join("");
 }
 
-function renderHourlyChart() {
-  const chart = document.getElementById("hourlyChart");
-  const bins = new Array(24).fill(0);
-  calorieEntries.forEach(e => {
-    const hr = new Date(e.timestamp).getHours();
-    if (hr >= 0 && hr < 24) bins[hr] += e.calories;
+function formatHourShort(h) {
+  const whole = Math.floor(h);
+  const mins = Math.round((h - whole) * 60);
+  const ampm = whole >= 12 && whole < 24 ? "PM" : "AM";
+  const h12 = whole % 12 === 0 ? 12 : whole % 12;
+  return mins === 0 ? `${h12} ${ampm}` : `${h12}:${String(mins).padStart(2, "0")} ${ampm}`;
+}
+
+function computeDayPaceZones(entries, activeSettings, historyForModel, upToHour = null) {
+  const priorCfg = sanitizePriorConfig(activeSettings && activeSettings.priorConfig);
+  const ws = priorCfg.windowStart;
+  const we = priorCfg.windowEnd;
+  const endHour = upToHour === null ? we : Math.min(we, upToHour);
+
+  if (endHour <= ws) return null;
+
+  const sorted = (Array.isArray(entries) ? entries : [])
+    .map(e => {
+      const d = new Date(e.timestamp);
+      return {
+        hour: d.getHours() + d.getMinutes() / 60,
+        kcal: Number(e.calories) || 0,
+      };
+    })
+    .filter(e => Number.isFinite(e.hour) && e.kcal > 0)
+    .sort((a, b) => a.hour - b.hour);
+
+  const step = 0.25; // 15-minute resolution
+  const counts = { blue: 0, green: 0, amber: 0, red: 0 };
+  let totalTicks = 0;
+
+  for (let t = ws + step / 2; t <= endHour; t += step) {
+    let cumCal = 0;
+    for (const e of sorted) {
+      if (e.hour <= t) cumCal += e.kcal;
+      else break;
+    }
+
+    const frac = getBlendedExpectedFraction(t, historyForModel);
+    const expectedDeficit = activeSettings.deficitCeiling * frac;
+    const expectedMaint = activeSettings.maintCeiling * frac;
+    const bandLow = expectedDeficit * 0.90;
+    const bandHigh = expectedDeficit * 1.10;
+
+    if (cumCal > expectedMaint) counts.red++;
+    else if (cumCal > bandHigh) counts.amber++;
+    else if (cumCal >= bandLow) counts.green++;
+    else counts.blue++;
+
+    totalTicks++;
+  }
+
+  if (totalTicks === 0) return null;
+
+  // Convert to integer percentages summing to 100
+  const raw = {
+    blue: (counts.blue / totalTicks) * 100,
+    green: (counts.green / totalTicks) * 100,
+    amber: (counts.amber / totalTicks) * 100,
+    red: (counts.red / totalTicks) * 100,
+  };
+  const out = {
+    blue: Math.floor(raw.blue),
+    green: Math.floor(raw.green),
+    amber: Math.floor(raw.amber),
+    red: Math.floor(raw.red),
+  };
+  let remainder = 100 - (out.blue + out.green + out.amber + out.red);
+  const order = ["blue", "green", "amber", "red"].sort(
+    (a, b) => (raw[b] - out[b]) - (raw[a] - out[a])
+  );
+  for (let i = 0; i < remainder; i++) {
+    out[order[i % 4]]++;
+  }
+  return out;
+}
+
+function renderPaceZoneChart() {
+  const container = document.getElementById("paceZoneChart");
+  const labelEl = document.getElementById("paceZoneWindowLabel");
+  if (!container) return;
+
+  const priorCfg = sanitizePriorConfig(settings.priorConfig);
+  if (labelEl) {
+    labelEl.textContent = `${formatHourShort(priorCfg.windowStart)} – ${formatHourShort(priorCfg.windowEnd)}`;
+  }
+
+  const rows = [];
+  const todayISO = toISODate(new Date());
+  const now = new Date();
+  const nowHour = now.getHours() + now.getMinutes() / 60;
+
+  // Live row for Today (if currently inside or past windowStart)
+  if (calorieEntries.length > 0 && nowHour > priorCfg.windowStart) {
+    const todaySnap = computeDayPaceZones(calorieEntries, settings, hourlyHistory, nowHour);
+    if (todaySnap) {
+      rows.push({ date: todayISO, label: "Today", isToday: true, ...todaySnap });
+    }
+  }
+
+  // Completed historical snapshots, newest first
+  const past = [...paceZoneHistory]
+    .filter(d => d && d.date && d.date !== todayISO)
+    .sort((a, b) => b.date.localeCompare(a.date));
+
+  past.forEach(d => {
+    rows.push({
+      date: d.date,
+      label: formatShortDate(d.date),
+      isToday: false,
+      blue: d.blue || 0,
+      green: d.green || 0,
+      amber: d.amber || 0,
+      red: d.red || 0,
+    });
   });
 
-  const maxBin = Math.max(...bins, 1);
-  const actualMax = Math.max(...bins);
-  document.getElementById("maxBarValue").textContent = `${actualMax.toLocaleString()} kcal`;
+  if (rows.length === 0) {
+    container.innerHTML = `<div class="empty-state">Daily pace-zone breakdowns appear here as you log during your active eating window.</div>`;
+    return;
+  }
 
-  chart.innerHTML = bins.map((val, hr) => {
-    const heightPct = val > 0 ? Math.max(6, (val / maxBin) * 100) : 0;
-    const tick = (hr % 6 === 0) ? (hr === 0 ? "12a" : hr === 12 ? "12p" : hr < 12 ? `${hr}a` : `${hr - 12}p`) : "";
+  container.innerHTML = rows.map(r => {
+    const seg = (cls, pct) => pct > 0
+      ? `<div class="zone-seg ${cls}" style="width: ${pct}%;">${pct >= 14 ? `${pct}%` : ""}</div>`
+      : "";
+    const tip = `${r.label}: Behind ${r.blue}% · On Pace ${r.green}% · Maint ${r.amber}% · Over ${r.red}%`;
     return `
-      <div class="hour-col" title="${hr}:00 — ${val} kcal">
-        <div class="hour-bar" style="height: ${heightPct}%;"></div>
-        ${tick ? `<span class="hour-tick">${tick}</span>` : ""}
+      <div class="zone-row" title="${tip}">
+        <span class="zone-row-date ${r.isToday ? "is-today" : ""}">${r.label}</span>
+        <div class="zone-bar-track">
+          ${seg("zone-seg-blue", r.blue)}
+          ${seg("zone-seg-green", r.green)}
+          ${seg("zone-seg-amber", r.amber)}
+          ${seg("zone-seg-red", r.red)}
+        </div>
       </div>
     `;
   }).join("");

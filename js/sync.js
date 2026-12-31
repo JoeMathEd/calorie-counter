@@ -105,6 +105,7 @@ function getPayloadForCloud() {
     entries: calorieEntries,
     history: dailyHistory.slice(-MAX_CLOUD_DAYS),
     hourlyHistory: hourlyHistory.slice(-30),
+    paceZoneHistory: paceZoneHistory.slice(-MAX_CLOUD_DAYS),
     updatedAt: Date.now(),
   };
 }
@@ -187,6 +188,20 @@ async function pullFromCloud(silent = false) {
       localStorage.setItem(HOURLY_HISTORY_KEY, JSON.stringify(hourlyHistory));
     }
 
+    if (Array.isArray(cloud.paceZoneHistory)) {
+      const zMap = new Map();
+      paceZoneHistory.forEach(item => { if (item && item.date) zMap.set(item.date, item); });
+      cloud.paceZoneHistory.forEach(item => {
+        if (item && item.date && typeof item.blue === "number") {
+          zMap.set(item.date, item);
+        }
+      });
+      paceZoneHistory = Array.from(zMap.values())
+        .sort((a, b) => a.date.localeCompare(b.date))
+        .slice(-MAX_CLOUD_DAYS);
+      localStorage.setItem(PACE_ZONE_HISTORY_KEY, JSON.stringify(paceZoneHistory));
+    }
+
     if (cloud.todayDate === todayStr) {
       currentCalories = cloud.totalCalories || 0;
       calorieEntries = Array.isArray(cloud.entries) ? cloud.entries : [];
@@ -213,6 +228,15 @@ async function pullFromCloud(silent = false) {
         hourlyHistory.sort((a, b) => a.date.localeCompare(b.date));
         hourlyHistory = hourlyHistory.slice(-30);
         localStorage.setItem(HOURLY_HISTORY_KEY, JSON.stringify(hourlyHistory));
+      }
+      if (Array.isArray(cloud.entries) && !paceZoneHistory.some(d => d.date === cloudIso)) {
+        const snap = computeDayPaceZones(cloud.entries, settings, hourlyHistory);
+        if (snap) {
+          paceZoneHistory.push({ date: cloudIso, ...snap });
+          paceZoneHistory.sort((a, b) => a.date.localeCompare(b.date));
+          paceZoneHistory = paceZoneHistory.slice(-MAX_CLOUD_DAYS);
+          localStorage.setItem(PACE_ZONE_HISTORY_KEY, JSON.stringify(paceZoneHistory));
+        }
       }
     }
 

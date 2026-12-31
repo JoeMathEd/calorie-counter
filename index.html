@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/styles.css?v=3">
+  <link rel="stylesheet" href="css/styles.css?v=4">
 </head>
 <body>
   <div class="app-shell">
@@ -74,7 +74,7 @@
               <span>Meal</span>
               <span>Wt (%)</span>
               <span>Peak (hr)</span>
-              <span>σ (hr)</span>
+              <span style="text-transform: none;">σ (hr)</span>
             </div>
 
             <div class="meal-config-row">
@@ -216,21 +216,27 @@
       <div class="entries-list" id="calorieEntries"></div>
     </div>
 
-    <!-- Hourly Intake -->
+    <!-- Daily Time-in-Zone Stacked Bar History -->
     <div class="card">
       <div class="card-header">
-        <h2 class="card-title">Hourly Pace</h2>
-        <span class="card-subtitle">Peak: <strong id="maxBarValue">0 kcal</strong></span>
+        <h2 class="card-title">Pace Zone Breakdown</h2>
+        <span class="card-subtitle" id="paceZoneWindowLabel">Active window</span>
       </div>
-      <div class="hourly-chart" id="hourlyChart"></div>
+      <div class="legend-row">
+        <span class="legend-item"><span class="dot" style="background: var(--accent);"></span>Behind</span>
+        <span class="legend-item"><span class="dot" style="background: var(--deficit);"></span>On Pace</span>
+        <span class="legend-item"><span class="dot" style="background: var(--maint);"></span>Maint</span>
+        <span class="legend-item"><span class="dot" style="background: var(--surplus);"></span>Over</span>
+      </div>
+      <div class="zone-history-list" id="paceZoneChart"></div>
     </div>
   </div>
 
   <div class="toast" id="toast"></div>
 
-  <script src="js/pace-model.js?v=3"></script>
-  <script src="js/sync.js?v=3"></script>
-  <script src="js/ai.js?v=3"></script>
-  <script src="js/app.js?v=3"></script>
+  <script src="js/pace-model.js?v=4"></script>
+  <script src="js/sync.js?v=4"></script>
+  <script src="js/ai.js?v=4"></script>
+  <script src="js/app.js?v=4"></script>
 </body>
 </html>

@@ -1005,3 +1005,59 @@ h1 {
   from { opacity: 0; transform: translateY(-4px); }
   to { opacity: 1; transform: translateY(0); }
 }
+
+/* Horizontal Stacked Bar Pace Zone History */
+.zone-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.zone-row {
+  display: grid;
+  grid-template-columns: 54px 1fr;
+  align-items: center;
+  gap: 10px;
+}
+
+.zone-row-date {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.zone-row-date.is-today {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.zone-bar-track {
+  display: flex;
+  height: 18px;
+  width: 100%;
+  background: #E2E8F0;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.zone-seg {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.62rem;
+  font-weight: 700;
+  color: #FFFFFF;
+  overflow: hidden;
+  white-space: nowrap;
+  transition: width 0.3s ease;
+}
+
+.zone-seg-blue  { background: var(--accent); }
+.zone-seg-green { background: var(--deficit); }
+.zone-seg-amber { background: var(--maint); }
+.zone-seg-red   { background: var(--surplus); }
